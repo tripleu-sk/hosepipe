@@ -1,3 +1,5 @@
+<img src="docs/images/hosepipe.svg" alt="" width="120">
+
 # Hosepipe
 
 Hosepipe is an open-source Linux system and irrigation software for the
