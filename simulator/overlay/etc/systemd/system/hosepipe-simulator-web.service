@@ -1,0 +1,15 @@
+[Unit]
+Description=Hosepipe simulator web page
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/hosepipe/service
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m hosepipe.simulator.web
+Restart=always
+RestartSec=2
+# Root on purpose: the page's fault buttons restart and kill units, step the clock and reset the machine.
+# This unit exists only in the simulator's virtual machine, never on a device.
+
+[Install]
+WantedBy=multi-user.target

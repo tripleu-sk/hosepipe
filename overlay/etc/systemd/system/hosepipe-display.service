@@ -1,0 +1,81 @@
+[Unit]
+Description=Hosepipe display (touch screen)
+# The display reads and commands the irrigation daemon through its API socket; it may start before the socket exists.
+After=hosepipe-irrigationd.service
+# The boot progress bar (boot_bar.sh) draws on the same screen until the application announces its first frame
+# (/run/hosepipe-display/taking-over); ExecStartPost stops it for good in case it missed that.
+# No Conflicts= here: both start jobs are in the boot transaction, and systemd would drop the animation's job.
+After=hosepipe-splash.service
+# Wants, not Requires: a stopped daemon is shown on the screen as "not answering", not by a dead display.
+Wants=hosepipe-irrigationd.service
+# Never give up restarting: a dark screen on a running irrigation device is worse than a restart loop.
+StartLimitIntervalSec=0
+
+[Service]
+# READY=1 is sent once the first frame is on the screen.
+Type=notify
+WorkingDirectory=/opt/hosepipe/service
+Environment=PYTHONUNBUFFERED=1
+# The kernel's text console also draws on the framebuffer (login prompt, blinking cursor) and would paint over
+# the frames: unbind it before the display starts. The "+" runs this line as root and outside the sandbox below,
+# which is needed: the user of this unit may not write to /sys, and ProtectKernelTunables makes it read-only.
+# The "-" lets the display start even if the unbinding fails: a console cursor over the frames is better than
+# no screen at all.
+ExecStartPre=-+/bin/sh -c 'for console in /sys/class/vtconsole/vtcon*; do if grep -q "frame buffer" "$console/name"; then echo 0 > "$console/bind"; fi; done'
+ExecStart=/usr/bin/python3 -m hosepipe.display.app
+# After READY=1 (the first frame is on the screen): the animation has normally stopped by itself already. "+"
+# because this user may not stop units, "-" so a missing animation unit never fails the display.
+ExecStartPost=-+/bin/systemctl stop --no-block hosepipe-splash.service
+# Holds the takeover flag for the boot progress bar; emptied when the display stops.
+RuntimeDirectory=hosepipe-display
+# The loop pings once a second, but it waits for the system helper while a Wi-Fi network is joined (up to half
+# a minute): the limit lies well above that. A hung display is restarted.
+WatchdogSec=90
+Restart=always
+RestartSec=2
+# Unprivileged. The user comes from /usr/lib/sysusers.d/hosepipe.conf. The groups give exactly what it needs:
+# hosepipe for the irrigation daemon's API socket, hosepipe-system for the system helper's socket (Wi-Fi and
+# clock), video for /dev/fb0, input for /dev/input/event*.
+User=hosepipe-display
+Group=hosepipe-display
+SupplementaryGroups=hosepipe hosepipe-system video input
+# No privilege gain through setuid programs.
+NoNewPrivileges=yes
+# The whole file system read-only: the display writes nothing, it only logs to the journal.
+ProtectSystem=strict
+# No user's home: nothing of the display lives there.
+ProtectHome=yes
+# Its own empty /tmp: no files of other services to read or plant.
+PrivateTmp=yes
+# No network at all: the display talks only to a Unix socket in the file system.
+PrivateNetwork=yes
+# The install request (docs/ota.md): the group hosepipe-update may create a file here. Explicit, although /run is
+# writable on the board today, so the request keeps working whatever ProtectSystem does to /run.
+ReadWritePaths=/run/hosepipe-ota/request
+# Read-only /proc/sys and /sys: the display changes no kernel setting (the console unbinding above runs outside).
+ProtectKernelTunables=yes
+# Read-only cgroup tree: the display manages no processes.
+ProtectControlGroups=yes
+# Unix sockets for the API and systemd's notify socket; nothing else.
+RestrictAddressFamilies=AF_UNIX
+# No capability at all: it opens two device files as an ordinary user and talks on a Unix socket.
+CapabilityBoundingSet=
+# Only the devices it uses: the framebuffer and the input event nodes (the touch panel is one of them). The
+# usual pseudo devices (null, urandom) stay available under this policy.
+DevicePolicy=closed
+DeviceAllow=/dev/fb0 rw
+DeviceAllow=char-input r
+# It loads no kernel module and reads no kernel log.
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+# No change of execution domain, no new namespaces, no realtime scheduling, no foreign-architecture calls.
+LockPersonality=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+# A runaway cache must end this process, not the irrigation daemon.
+MemoryMax=128M
+# No PrivateDevices: it needs the device nodes /dev/fb0 and /dev/input/event*.
+
+[Install]
+WantedBy=multi-user.target

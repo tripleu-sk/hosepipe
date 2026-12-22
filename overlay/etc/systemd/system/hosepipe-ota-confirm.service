@@ -1,0 +1,18 @@
+[Unit]
+Description=Hosepipe update: confirm a tried system that runs well
+RequiresMountsFor=/data
+After=hosepipe-valved.service hosepipe-irrigationd.service hosepipe-system.service hosepipe-display.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/hosepipe/service
+Environment=PYTHONUNBUFFERED=1
+# The services must run a while before the tried system counts as good: `confirm` waits, so the status shows the countdown.
+ExecStart=/usr/bin/python3 -m hosepipe.ota confirm
+TimeoutStartSec=300
+# Root: it mounts the boot partition and writes SLOT.TXT. No ProtectSystem or PrivateDevices: it needs /dev/mmcblk0p1.
+NoNewPrivileges=yes
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

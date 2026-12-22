@@ -1,0 +1,16 @@
+# The simulator's copy of overlay/etc/fstab: the same layout on two virtual disks, found by label (QEMU does not
+# promise which of them becomes vda). The root file system is read only; what must survive a reboot lives on the
+# data disk and is bound to where its programs expect it.
+LABEL=simroot          /                          ext4   ro,noatime        0  1
+LABEL=simdata          /data                      ext4   defaults,noatime,nosuid,nodev,noexec  0  2
+/data/hosepipe        /var/lib/hosepipe          none   bind,nosuid,nodev,noexec,x-systemd.requires-mounts-for=/data  0  0
+/data/hosepipe-splash /var/lib/hosepipe-splash   none   bind,nosuid,nodev,noexec,x-systemd.requires-mounts-for=/data  0  0
+/data/wpa_supplicant  /etc/wpa_supplicant        none   bind,nosuid,nodev,noexec,x-systemd.requires-mounts-for=/data  0  0
+/data/timesync        /var/lib/systemd/timesync  none   bind,nosuid,nodev,noexec,x-systemd.requires-mounts-for=/data  0  0
+# The display changes the Home Assistant settings (mqtt.toml, the pinned broker certificate), and the root is read only.
+/data/hosepipe-mqtt   /etc/hosepipe              none   bind,nosuid,nodev,noexec,x-systemd.requires-mounts-for=/data  0  0
+# Simulator only: the pretend supplicant's saved networks (hosepipe-fake-wifi.service).
+/data/hosepipe-fake-wifi /var/lib/hosepipe-fake-wifi  none  bind,nosuid,nodev,noexec,x-systemd.requires-mounts-for=/data  0  0
+# Logs and temporary files stay in memory (the journal itself is volatile, see journald.conf.d).
+tmpfs                 /var/log                   tmpfs  mode=0755,size=16m,nosuid,nodev  0  0
+tmpfs                 /var/tmp                   tmpfs  mode=1777,size=16m,nosuid,nodev  0  0

@@ -1,0 +1,17 @@
+[Unit]
+Description=Hosepipe update: install the staged system when the display or Home Assistant asks
+RequiresMountsFor=/data
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/hosepipe/service
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m hosepipe.ota apply
+# Root: it stops the irrigation daemon, reads /data/ota and mounts the boot partition to write SLOT.TXT.
+# No ProtectSystem or PrivateDevices: it needs /dev/mmcblk0p1.
+NoNewPrivileges=yes
+ProtectHome=yes
+# Apply stops the irrigation daemon first. When it ends without a reboot (a refusal after the stop, a failure, or
+# a kill) watering must come back. With --job-mode=fail a start that conflicts with a queued shutdown is refused
+# instead of replacing (cancelling) it. The default mode replace cancelled the reboot on the board (2026-12-20).
+ExecStopPost=/bin/systemctl start --no-block --job-mode=fail hosepipe-irrigationd.service

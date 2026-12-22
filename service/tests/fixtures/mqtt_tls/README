@@ -1,0 +1,1 @@
+Test-only certificates (.crt) and private keys (.privkey) for test_hosepipe_mqtt_tls.py: self-signed, valid for 127.0.0.1 and localhost, made with openssl. Never used on a device. The key files avoid the .pem/.key extensions only because .gitignore excludes those.

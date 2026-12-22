@@ -1,0 +1,66 @@
+[Unit]
+Description=Hosepipe MQTT bridge (Home Assistant)
+# Optional: without /etc/hosepipe/mqtt.toml the unit is skipped, so enabling it in the image is harmless.
+ConditionPathExists=/etc/hosepipe/mqtt.toml
+After=hosepipe-irrigationd.service network-online.target
+# Wants, not Requires: the bridge reports a stopped daemon to Home Assistant as "offline" and keeps trying.
+Wants=hosepipe-irrigationd.service network-online.target
+# Never give up restarting.
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+WorkingDirectory=/opt/hosepipe/service
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m hosepipe.mqtt_bridge
+# The loop pings once a second; a hung bridge is restarted.
+WatchdogSec=60
+# on-failure, not always: `enabled = false` in mqtt.toml makes the bridge exit cleanly (code 0), and that
+# must stay stopped. A crash, a kill by the watchdog or the memory limit is a failure and is restarted.
+Restart=on-failure
+RestartSec=5
+# Exit code 78 (EX_CONFIG) means a broken /etc/hosepipe/mqtt.toml: restarting cannot fix it, so don't.
+RestartPreventExitStatus=78
+# Its own user, because it parses network input. The user comes from /usr/lib/sysusers.d/hosepipe.conf
+# and is a member of the hosepipe group only to reach the irrigation daemon's API socket in /run/hosepipe.
+User=hosepipe-mqtt
+Group=hosepipe-mqtt
+# The database (0600 in a 0700 directory) and the valve daemon's socket (root:hosepipe-valves 0660 in a 0750
+# directory) are closed to this user by their modes already; they are made inaccessible here as well: no database,
+# because the bridge only talks to the API, and no valve socket, because valves are opened only by the irrigation
+# daemon.
+# "-": a path that does not exist (yet) is fine, it cannot be reached either way.
+InaccessiblePaths=-/var/lib/hosepipe -/run/hosepipe-valves
+# No privilege gain through setuid programs.
+NoNewPrivileges=yes
+# The whole file system read-only: the bridge writes only the link status below, and logs to the journal.
+ProtectSystem=strict
+# /run/hosepipe-mqtt: the bridge writes its status (status.json) and the certificate the broker offered
+# there. World-readable, because the system helper and the display read it. Preserved when the service
+# stops, so the helper can still read DISABLED or CONFIG_ERROR from a bridge that has exited.
+RuntimeDirectory=hosepipe-mqtt
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+# No user's home: nothing of the bridge lives there.
+ProtectHome=yes
+# Its own empty /tmp: no files of other services to read or plant.
+PrivateTmp=yes
+# PrivateTmp alone gives it a private /var/tmp on the SD card, without a quota: a compromised bridge could fill
+# the disk and make the database fail. A tmpfs in its place is bounded by memory, and MemoryMax bounds that.
+TemporaryFileSystem=/var/tmp
+# No device nodes: the bridge drives no hardware.
+PrivateDevices=yes
+# The install request (docs/ota.md): the group hosepipe-update may create a file here. Explicit, although /run is
+# writable on the board today, so the request keeps working whatever ProtectSystem does to /run.
+ReadWritePaths=/run/hosepipe-ota/request
+# Read-only /proc/sys and /sys: the bridge changes no kernel setting.
+ProtectKernelTunables=yes
+# Read-only cgroup tree: the bridge manages no processes.
+ProtectControlGroups=yes
+# Unix sockets for the API and systemd's notify socket, IPv4 and IPv6 for the broker; nothing else.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# A flood that still grows the bridge is stopped here and restarted, before it starves the irrigation daemon.
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+cache/
+build/
+__pycache__/
+.venv/
+secrets/
+*.env
+id_*
+*.pem
+*.key
+wpa_supplicant*.conf
+*bench-display*.txt

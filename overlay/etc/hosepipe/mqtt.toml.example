@@ -1,0 +1,80 @@
+# Hosepipe MQTT bridge for Home Assistant. Optional: the appliance waters without it.
+# Copy to /etc/hosepipe/mqtt.toml and restart hosepipe-mqtt.service. Without that file the bridge stays off.
+# The bridge runs as the user hosepipe-mqtt. Only root may change the file, and with a password only root
+# and that user may read it; the bridge refuses to start otherwise:
+#   chown root:hosepipe-mqtt /etc/hosepipe/mqtt.toml && chmod 640 /etc/hosepipe/mqtt.toml
+# An error in this file stops the bridge for good (exit code 78) until the file is fixed and the service
+# restarted: see journalctl -u hosepipe-mqtt.
+
+# Required. The MQTT broker: mqtts://<host>[:<port>] (encrypted, default port 8883) or
+# mqtt://<host>[:<port>] (plain, default port 1883). No login, path or query in it.
+# With mqtts:// the broker's certificate is checked against the system's certificate store and the host name.
+broker_url = "mqtts://<broker host>:8883"
+
+# Set to false to switch the bridge off without removing this file. Default true.
+# enabled = true
+
+# Trust a self-signed broker certificate instead of the system's store (only with mqtts://). The display sets
+# these two after you compare the fingerprint it shows with the one in Home Assistant; do not write them by hand.
+# pin_certificate = true
+# certificate_fingerprint = "<SHA-256 fingerprint of the broker certificate>"
+
+# The older form of the address: host, port and tls instead of broker_url (never both). Still read.
+# host = "<broker host>"
+# Default 8883 (TLS). Use 1883 together with tls = false for a plain broker.
+# port = 8883
+# TLS with the system's certificate store; the broker's host name is verified. Default true.
+# tls = true
+
+# Broker login. Leave empty for no login. A password needs a username. With tls = false the password
+# travels unencrypted; the bridge warns about it in the journal.
+# username = "<broker user>"
+# password = "<broker password>"
+
+# All topics of the bridge live under this one. No "#", "+", spaces, "/" at the start or end, empty
+# levels ("a//b"), or a level starting with "$".
+# base_topic = "hosepipe"
+
+# Home Assistant's MQTT discovery prefix.
+# discovery_prefix = "homeassistant"
+
+# Minutes of watering when a zone switch is turned on in Home Assistant (1..60). Default 10.
+# default_zone_minutes = 10
+
+# Weather from Home Assistant, for the weather rules of the programs. All three topics are needed
+# together; with fewer, no weather is passed on. Payload: a plain number (for example "12.5"); a negative
+# rain amount is refused. Not inside base_topic. Values older than 30 minutes are not used: once a value
+# is unknown or that old, the irrigation daemon is told to forget the weather the bridge gave it.
+# weather_temperature_topic = "<topic for outdoor temperature in degrees Celsius>"
+# weather_rain_24h_topic = "<topic for rain of the last 24 hours in mm>"
+# weather_forecast_24h_topic = "<topic for forecast rain of the next 24 hours in mm>"
+#
+# Retained weather messages are IGNORED on purpose: a broker replaying an old retained value would look
+# fresh. So publish with retain: false, on every change and at least every 10 minutes. In Home Assistant:
+#
+#   automation:
+#     - alias: Hosepipe weather
+#       triggers:
+#         - trigger: state
+#           entity_id:
+#             - sensor.<outdoor temperature>
+#             - sensor.<rain last 24 hours>
+#             - sensor.<rain forecast 24 hours>
+#         - trigger: time_pattern
+#           minutes: "/10"
+#       actions:
+#         - action: mqtt.publish
+#           data:
+#             topic: "<topic for outdoor temperature in degrees Celsius>"
+#             payload: "{{ states('sensor.<outdoor temperature>') }}"
+#             retain: false
+#         - action: mqtt.publish
+#           data:
+#             topic: "<topic for rain of the last 24 hours in mm>"
+#             payload: "{{ states('sensor.<rain last 24 hours>') }}"
+#             retain: false
+#         - action: mqtt.publish
+#           data:
+#             topic: "<topic for forecast rain of the next 24 hours in mm>"
+#             payload: "{{ states('sensor.<rain forecast 24 hours>') }}"
+#             retain: false

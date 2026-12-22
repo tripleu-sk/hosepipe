@@ -1,0 +1,30 @@
+loadaddr=0x82000000
+fdtaddr=0x88000000
+rdaddr=0x88080000
+fb=0x98000000
+# Arguments shared by both slots; setargs appends the root device and the slot.
+# panic=10 reboots after a panic so a bad tried system falls back; omap_wdt.* keeps the armed watchdog running into Linux.
+bootbase=console=ttyO0,115200n8 rootwait ro net.ifnames=0 fsck.repair=yes ignore_loglevel clk_ignore_unused pd_ignore_unused regulator_ignore_unused panic=10 vt.global_cursor_default=0 fbcon=map:9 omap_wdt.early_enable=1 omap_wdt.timer_margin=120
+# Verified only on the board: AM335x WDT1 (0x44E35000) unlock, no prescaler, load 0xFFC40000 (120 s at 32768 Hz), lock.
+wdtarm=mw.l 0x44E35048 0xAAAA; sleep 1; mw.l 0x44E35048 0x5555; sleep 1; mw.l 0x44E35024 0; sleep 1; mw.l 0x44E3502C 0xFFC40000; sleep 1; mw.l 0x44E35028 0xFFC40000; sleep 1; mw.l 0x44E35048 0xBBBB; sleep 1; mw.l 0x44E35048 0x4444; sleep 1
+# Default slot a; SLOT.TXT, when readable, overrides slot and may add try.
+pickslot=setenv slot a; if load mmc 0:1 ${loadaddr} SLOT.TXT; then env import -t ${loadaddr} ${filesize}; fi
+# One-time trial: SLOT.TXT is rewritten to the old slot BEFORE the tried system boots, so any failure of it boots the old slot again.
+# The slot switches only when SLOT.TXT reads back without a try line; a failed write leaves the old record (with try) on the card.
+trial=if test "x${try}" != x; then run trialsave; run trialreload; run trialenter; setenv try; fi
+trialsave=setenv trialslot ${try}; setenv try; setenv reloaded; env export -t ${loadaddr} slot; fatwrite mmc 0:1 ${loadaddr} SLOT.TXT ${filesize}
+trialreload=if load mmc 0:1 ${loadaddr} SLOT.TXT; then if env import -t ${loadaddr} ${filesize}; then setenv reloaded yes; fi; fi
+trialenter=if test "x${reloaded}" != x; then if test "x${try}" = x; then setenv slot ${trialslot}; run wdtarm; fi; fi
+# Anything but b means slot a, so a damaged SLOT.TXT cannot select a missing system.
+normalise=if test "${slot}" = b; then setenv part 4; else setenv slot a; setenv part 2; fi
+setargs=setenv bootargs ${bootbase} root=PARTUUID=52414d31-0${part} hosepipe.slot=${slot}
+loadslot=fatload mmc 0:1 ${loadaddr} ${slot}/zImage; fatload mmc 0:1 ${fdtaddr} ${slot}/am335x-rainmachine.dtb; fatload mmc 0:1 ${rdaddr} ${slot}/uInitrd
+lcdclk=mw 0x44E00018 2; mw 0x44E00534 0; mw 0x44E00498 4; mw 0x44E00454 0x403; mw 0x44E004A4 1; mw 0x44E00498 7
+lcdpin1=mw 0x44E108A0 8; mw 0x44E108A4 8; mw 0x44E108A8 8; mw 0x44E108AC 8; mw 0x44E108B0 8; mw 0x44E108B4 8; mw 0x44E108B8 8; mw 0x44E108BC 8; mw 0x44E108C0 8; mw 0x44E108C4 8; mw 0x44E108C8 8; mw 0x44E108CC 8; mw 0x44E108D0 8; mw 0x44E108D4 8; mw 0x44E108D8 8; mw 0x44E108DC 8
+lcdpin2=mw 0x44E10820 1; mw 0x44E10824 1; mw 0x44E10828 1; mw 0x44E1082C 1; mw 0x44E10830 1; mw 0x44E10834 1; mw 0x44E10838 1; mw 0x44E1083C 1; mw 0x44E108E0 0; mw 0x44E108E4 0; mw 0x44E108E8 0; mw 0x44E108EC 0; mw 0x44E109A4 7; gpio set 115
+lcdon=mw 0x4830E06C 7; mw 0x4830E054 0x14; mw 0x4830E004 0x201; mw 0x4830E02C 0x2B0811D0; mw 0x4830E030 0x0C04290F; mw 0x4830E034 0x0230FF00; mw 0x4830E040 0x41; mw 0x4830E044 ${fb}; mw 0x4830E048 0x9807F7FC; mw 0x4830E04C ${fb}; mw 0x4830E050 0x9807F7FC; mw 0x4830E028 0x06280081
+# uenvcmd is only run commands because U-Boot hangs on very long lines.
+lcdi2c=i2c dev 0; i2c mw 0x24 0x07 0x0B; i2c mw 0x24 0x08 0x40
+splash=mmc dev 0; fatload mmc 0:1 ${fb} splash.raw
+bootkernel=bootz ${loadaddr} ${rdaddr} ${fdtaddr}
+uenvcmd=run lcdi2c; run lcdclk; run lcdpin1; run lcdpin2; run splash; run lcdon; run pickslot; run trial; run normalise; run setargs; run loadslot; run bootkernel

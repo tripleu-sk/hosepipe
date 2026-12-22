@@ -1,0 +1,18 @@
+[Unit]
+Description=Hosepipe update: restore the database after a failed system
+# The restored database must be in place before the irrigation daemon opens it.
+RequiresMountsFor=/data /var/lib/hosepipe
+Before=hosepipe-irrigationd.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/hosepipe/service
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m hosepipe.ota rollback
+# Root: it writes the database with the service user's owner, and /data/ota is root only.
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

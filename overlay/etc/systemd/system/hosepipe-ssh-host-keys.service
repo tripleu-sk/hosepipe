@@ -1,0 +1,16 @@
+[Unit]
+Description=Generate SSH host keys on first boot
+# The image ships without host keys, so no two devices share a key. sshd refuses to start without one.
+# They go to the data partition (sshd_config.d/20-host-keys.conf): the root file system is read only.
+ConditionPathExists=!/data/etc/ssh/ssh_host_ed25519_key
+RequiresMountsFor=/data
+Before=ssh.service
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/install -d -m 755 /data/etc/ssh
+ExecStart=/usr/bin/ssh-keygen -A -f /data
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

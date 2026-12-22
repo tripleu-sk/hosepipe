@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * RainMachine Touch HD-12 (Mini-Box board, TI AM335x, BeagleBone-like).
+ * Pin configuration measured from the vendor Android 3.2 kernel (omap_mux, debugfs gpio,
+ * /proc/interrupts) on 2026-12-09.
+ */
+/dts-v1/;
+
+#include "am33xx.dtsi"
+#include "am335x-bone-common.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	model = "RainMachine Touch HD-12";
+	compatible = "greenelectronics,rainmachine-hd12", "ti,am33xx";
+
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x80000000 0x20000000>; /* 512 MB */
+	};
+
+	/* BeagleBone user LEDs sit on pins this board uses for the button backlights. */
+	/delete-node/ leds;
+
+	/* The key lights light at GPIO low, hence ACTIVE_LOW: brightness 1 = lit. Water is lit by the valve daemon. */
+	button-leds {
+		compatible = "gpio-leds";
+		pinctrl-names = "default";
+		pinctrl-0 = <&button_led_pins>;
+
+		led-help { label = "help"; gpios = <&gpio0 31 GPIO_ACTIVE_LOW>; default-state = "on"; };
+		led-control { label = "control"; gpios = <&gpio1 8 GPIO_ACTIVE_LOW>; default-state = "on"; };
+		led-settings { label = "settings"; gpios = <&gpio1 9 GPIO_ACTIVE_LOW>; default-state = "on"; };
+		led-back { label = "back"; gpios = <&gpio1 24 GPIO_ACTIVE_LOW>; default-state = "on"; };
+		led-home { label = "home"; gpios = <&gpio1 25 GPIO_ACTIVE_LOW>; default-state = "on"; };
+		led-water { label = "water"; gpios = <&gpio1 27 GPIO_ACTIVE_LOW>; default-state = "off"; };
+		led-menu { label = "menu"; gpios = <&gpio1 28 GPIO_ACTIVE_LOW>; default-state = "on"; };
+	};
+
+	chosen {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/* LCDC is programmed by U-Boot (uEnv.txt); the kernel only draws into this buffer. */
+		framebuffer@98000000 {
+			compatible = "simple-framebuffer";
+			reg = <0x98000000 0x7f800>;
+			width = <480>;
+			height = <272>;
+			stride = <1920>;
+			format = "x8r8g8b8";
+		};
+	};
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		boot-fb@98000000 {
+			reg = <0x98000000 0x80000>;
+			no-map;
+		};
+	};
+};
+
+&am33xx_pinmux {
+	/*
+	 * Valve shift-register pins are only muxed here, never requested by a kernel driver:
+	 * the userspace valve service owns them. OE (gpio3_14, active low) gets a pull-up, so the
+	 * outputs stay disabled until the service has latched all zeros; reset (gpio3_16, active
+	 * low) a pull-down. Roles from the vendor's rainmachine-valves.ko.
+	 */
+	pinctrl-names = "default";
+	pinctrl-0 = <&valve_pins>;
+
+	valve_pins: valve-pins {
+		pinctrl-single,pins = <
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_ACLKX, PIN_INPUT_PULLUP, MUX_MODE7)	/* gpio3_14 OE */
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_AXR0, PIN_INPUT_PULLDOWN, MUX_MODE7)	/* gpio3_16 reset */
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_AHCLKR, PIN_INPUT_PULLDOWN, MUX_MODE7)	/* gpio3_17 clock */
+			AM33XX_PADCONF(AM335X_PIN_XDMA_EVENT_INTR0, PIN_INPUT_PULLDOWN, MUX_MODE7)	/* gpio0_19 data */
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_FSX, PIN_INPUT_PULLDOWN, MUX_MODE7)	/* gpio3_15 latch */
+		>;
+	};
+
+	button_led_pins: button-led-pins {
+		pinctrl-single,pins = <
+			AM33XX_PADCONF(AM335X_PIN_GPMC_WPN, PIN_OUTPUT, MUX_MODE7)	/* gpio0_31 help */
+			AM33XX_PADCONF(AM335X_PIN_UART0_CTSN, PIN_OUTPUT, MUX_MODE7)	/* gpio1_8 control */
+			AM33XX_PADCONF(AM335X_PIN_UART0_RTSN, PIN_OUTPUT, MUX_MODE7)	/* gpio1_9 settings */
+			AM33XX_PADCONF(AM335X_PIN_GPMC_A8, PIN_OUTPUT, MUX_MODE7)	/* gpio1_24 back */
+			AM33XX_PADCONF(AM335X_PIN_GPMC_A9, PIN_OUTPUT, MUX_MODE7)	/* gpio1_25 home */
+			AM33XX_PADCONF(AM335X_PIN_GPMC_A11, PIN_OUTPUT, MUX_MODE7)	/* gpio1_27 water */
+			AM33XX_PADCONF(AM335X_PIN_GPMC_BEN1, PIN_OUTPUT, MUX_MODE7)	/* gpio1_28 menu */
+		>;
+	};
+
+	i2c1_pins: i2c1-pins {
+		pinctrl-single,pins = <
+			AM33XX_PADCONF(AM335X_PIN_SPI0_D1, PIN_INPUT_PULLUP, MUX_MODE2)	/* spi0_d1.i2c1_sda */
+			AM33XX_PADCONF(AM335X_PIN_SPI0_CS0, PIN_INPUT_PULLUP, MUX_MODE2)	/* spi0_cs0.i2c1_scl */
+		>;
+	};
+
+	touch_pins: touch-pins {
+		pinctrl-single,pins = <
+			AM33XX_PADCONF(AM335X_PIN_GPMC_A0, PIN_INPUT, MUX_MODE7)	/* gpio1_16 touch irq */
+		>;
+	};
+
+	lcd_pins: lcd-pins {
+		pinctrl-single,pins = <
+			AM33XX_PADCONF(AM335X_PIN_LCD_DATA0, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_DATA1, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_DATA2, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_DATA3, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_DATA4, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_DATA5, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_DATA6, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_DATA7, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_DATA8, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_DATA9, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_DATA10, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_DATA11, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_DATA12, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_DATA13, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_DATA14, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_DATA15, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_GPMC_AD15, PIN_OUTPUT, MUX_MODE1)	/* lcd_data16 */
+			AM33XX_PADCONF(AM335X_PIN_GPMC_AD14, PIN_OUTPUT, MUX_MODE1)	/* lcd_data17 */
+			AM33XX_PADCONF(AM335X_PIN_GPMC_AD13, PIN_OUTPUT, MUX_MODE1)	/* lcd_data18 */
+			AM33XX_PADCONF(AM335X_PIN_GPMC_AD12, PIN_OUTPUT, MUX_MODE1)	/* lcd_data19 */
+			AM33XX_PADCONF(AM335X_PIN_GPMC_AD11, PIN_OUTPUT, MUX_MODE1)	/* lcd_data20 */
+			AM33XX_PADCONF(AM335X_PIN_GPMC_AD10, PIN_OUTPUT, MUX_MODE1)	/* lcd_data21 */
+			AM33XX_PADCONF(AM335X_PIN_GPMC_AD9, PIN_OUTPUT, MUX_MODE1)	/* lcd_data22 */
+			AM33XX_PADCONF(AM335X_PIN_GPMC_AD8, PIN_OUTPUT, MUX_MODE1)	/* lcd_data23 */
+			AM33XX_PADCONF(AM335X_PIN_LCD_VSYNC, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_HSYNC, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_PCLK, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_LCD_AC_BIAS_EN, PIN_OUTPUT, MUX_MODE0)
+			AM33XX_PADCONF(AM335X_PIN_MCASP0_FSR, PIN_OUTPUT, MUX_MODE7)	/* gpio3_19 LCD AVDD enable */
+		>;
+	};
+};
+
+/* No Ethernet PHY on this board; the BeagleBone MDIO reset GPIO is the "control" button LED. */
+&mac_sw {
+	status = "disabled";
+};
+
+&davinci_mdio_sw {
+	status = "disabled";
+};
+
+/* Both USB-A ports are hosts; the TP-Link Wi-Fi stick sits on usb0. */
+&usb0 {
+	dr_mode = "host";
+};
+
+&mmc2 {
+	vmmc-supply = <&vmmcsd_fixed>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&emmc_pins>;
+	bus-width = <8>;
+	non-removable;
+	status = "okay";
+};
+
+&i2c1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c1_pins>;
+	clock-frequency = <100000>;
+	status = "okay";
+
+	rtc@68 {
+		compatible = "nxp,pcf8523";
+		reg = <0x68>;
+	};
+};
+
+&i2c2 {
+	touchscreen@38 {
+		compatible = "edt,edt-ft5406";
+		reg = <0x38>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&touch_pins>;
+		interrupt-parent = <&gpio1>;
+		interrupts = <16 IRQ_TYPE_EDGE_FALLING>;
+		touchscreen-size-x = <1024>;
+		touchscreen-size-y = <600>;
+	};
+};
+
+&lcdc {
+	status = "disabled";
+};
+
+/* Keep ti-sysc from resetting/idling the LCD controller that U-Boot enabled. */
+&{/ocp/interconnect@48000000/segment@300000/target-module@e000} {
+	status = "disabled";
+};
+
+/*
+ * LCD AVDD enable (gpio3_19). ti-sysc resets the GPIO3 module at probe, which drops the line that
+ * U-Boot set and blanks the panel; the hog drives it high again as soon as the bank is registered.
+ */
+&gpio3 {
+	lcd-avdd-hog {
+		gpio-hog;
+		gpios = <19 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "lcd-avdd-en";
+	};
+};
+
+/*
+ * This SoC variant has no PRU-ICSS (bone-common enables it): reading 0x4a326000 raises an external
+ * abort in sysc_probe and kills the deferred-probe worker (seen on the LCD, 2026-12-09).
+ */
+&pruss_tm {
+	status = "disabled";
+};

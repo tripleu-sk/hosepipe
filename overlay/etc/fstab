@@ -1,0 +1,15 @@
+# The root file system is read only: nothing on it changes while the device runs, so a power cut cannot damage
+# it. What must survive a reboot lives on the small data partition and is bound to where its programs expect it.
+# Nothing runs from there: no set-user-id files, device nodes or programs.
+# The root (system A on partition 2 or B on partition 4, docs/ota.md) comes from the kernel command line, read
+# only (`root=` and `ro` in boot/uEnv.txt), so it has no line here.
+PARTUUID=52414d31-03  /data                      ext4   defaults,noatime,nosuid,nodev,noexec  0  2
+/data/hosepipe        /var/lib/hosepipe          none   bind,nosuid,nodev,noexec,x-systemd.requires-mounts-for=/data  0  0
+/data/hosepipe-splash /var/lib/hosepipe-splash   none   bind,nosuid,nodev,noexec,x-systemd.requires-mounts-for=/data  0  0
+/data/wpa_supplicant  /etc/wpa_supplicant        none   bind,nosuid,nodev,noexec,x-systemd.requires-mounts-for=/data  0  0
+/data/timesync        /var/lib/systemd/timesync  none   bind,nosuid,nodev,noexec,x-systemd.requires-mounts-for=/data  0  0
+# The display changes the Home Assistant settings (mqtt.toml, the pinned broker certificate), and the root is read only.
+/data/hosepipe-mqtt   /etc/hosepipe              none   bind,nosuid,nodev,noexec,x-systemd.requires-mounts-for=/data  0  0
+# Logs and temporary files stay in memory (the journal itself is volatile, see journald.conf.d).
+tmpfs                 /var/log                   tmpfs  mode=0755,size=16m,nosuid,nodev  0  0
+tmpfs                 /var/tmp                   tmpfs  mode=1777,size=16m,nosuid,nodev  0  0

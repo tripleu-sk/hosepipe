@@ -1,0 +1,87 @@
+[Unit]
+Description=Hosepipe system helper (Wi-Fi network and clock for the display)
+# Wants, not Requires: without the Wi-Fi supplicant (no stick yet) the helper still starts; its Wi-Fi requests
+# then answer "unavailable" and the clock still works. After= makes the control socket likelier to exist.
+Wants=wpa_supplicant@wlan0.service
+After=wpa_supplicant@wlan0.service
+After=local-fs.target
+# Never give up restarting: the display has no other way to change the network.
+StartLimitIntervalSec=0
+
+[Service]
+# READY=1 is sent once the socket listens.
+Type=notify
+WorkingDirectory=/opt/hosepipe/service
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m hosepipe.system_daemon
+# The serve loop pings every second, and the waits inside a 20 s Wi-Fi connect ping too (the loop has one
+# thread), so no stretch without a ping is longer than one 5 s wpa_supplicant request. 30 s leaves ample room.
+WatchdogSec=30
+Restart=always
+RestartSec=2
+# Root, because it sets the clock; the group gives the socket (mode 0660) to root:hosepipe-system. Its only
+# member is the display's user. The daemon also checks every connection's peer credentials itself.
+Group=hosepipe-system
+# Its own runtime directory: the socket, and the private sockets it uses to talk to wpa_supplicant.
+RuntimeDirectory=hosepipe-system
+RuntimeDirectoryMode=0750
+# The daemon runs as root, so these limit what a bug in it could do. No privilege gain through setuid programs.
+NoNewPrivileges=yes
+# The whole file system read-only except its runtime directory above. Deliberately no ReadWritePaths for
+# /etc/wpa_supplicant: SAVE_CONFIG is carried out by wpa_supplicant itself, this daemon never writes that file.
+ProtectSystem=strict
+# The one place it writes besides that: the Home Assistant (MQTT) settings the display saves, mqtt.toml and the
+# pinned broker certificate. /etc/hosepipe is a bind of the data partition (root:hosepipe-mqtt, set-group-id, so
+# files made here get the bridge's group; hence no CAP_CHOWN below). The "-" keeps the helper starting, for Wi-Fi
+# and the clock, when the directory is missing; a save then fails with a read-only error.
+ReadWritePaths=-/etc/hosepipe
+# Restarting the bridge runs /usr/bin/systemctl, which talks to PID 1's private socket /run/systemd/private. None
+# of the settings below stops that: AF_UNIX is allowed, PrivateNetwork does not affect Unix sockets that live in a
+# path, root needs no capability for it, and ProtectProc/ProcSubset leave the process's own /proc entries.
+# No user's home: nothing of the daemon lives there.
+ProtectHome=yes
+# Its own empty /tmp: no files of other services to read or plant.
+PrivateTmp=yes
+# It touches no device: date needs only the clock system call.
+PrivateDevices=yes
+# No network at all: wpa_supplicant is reached through a Unix socket file in /run, which needs no network
+# namespace, and DHCP belongs to systemd-networkd.
+PrivateNetwork=yes
+# Only Unix sockets: its own, wpa_supplicant's and systemd's notify socket.
+RestrictAddressFamilies=AF_UNIX
+# Read-only /proc/sys and /sys, no module loading, read-only cgroup tree: it needs none of them.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+# Only the right to set the clock (date -s). Root loses every other capability, among them CAP_DAC_OVERRIDE:
+# it then relies on ordinary permission bits, which suffice because it owns /run/wpa_supplicant (root, 0750),
+# its socket and its own runtime directory.
+CapabilityBoundingSet=CAP_SYS_TIME
+# No 32-bit system calls on a 32-bit-capable kernel: nothing here needs another architecture.
+SystemCallArchitectures=native
+# A runaway scan result or reply cannot take the board's memory.
+MemoryMax=64M
+# Other processes' entries in /proc are invisible and /proc shows only process directories: it reads nothing else
+# there (the peer check uses SO_PEERCRED, not /proc).
+ProtectProc=invisible
+ProcSubset=pid
+# It never sets the host name or reads the kernel log.
+ProtectHostname=yes
+ProtectKernelLogs=yes
+# No setuid or setgid files, no namespaces, no real-time scheduling, no personality switch: it needs none of them.
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+# Python needs no memory that is writable and executable at once; a bug cannot turn data into code that way.
+MemoryDenyWriteExecute=yes
+# Files it creates are root-only. The socket stays 0660 for the group: line_server sets its mode with an explicit
+# chmod after bind, which the umask does not touch (the runtime directory mode is explicit above as well).
+UMask=0077
+# A crash of a root daemon that held a Wi-Fi key must not write a core file.
+LimitCORE=0
+# Deliberately no ProtectClock=yes: this daemon sets the clock (date -s). No SystemCallFilter either until it can
+# be tried on the board (date -s needs @clock); see NOTES.md.
+
+[Install]
+WantedBy=multi-user.target

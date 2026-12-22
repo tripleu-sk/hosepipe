@@ -1,0 +1,24 @@
+[Unit]
+Description=Hosepipe simulator: pretend wpa_supplicant (control interface only)
+# The system helper talks to this instead of the real supplicant, which needs a Wi-Fi card the guest does not have.
+Before=hosepipe-system.service
+After=local-fs.target
+StartLimitIntervalSec=0
+
+[Service]
+# READY=1 is sent once the control socket is bound.
+Type=notify
+WorkingDirectory=/opt/hosepipe/service
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m hosepipe.simulator.fake_wifi
+Restart=always
+RestartSec=2
+# The control directory the helper expects (root, 0750, as the real wpa_supplicant@wlan0 unit makes it).
+RuntimeDirectory=wpa_supplicant
+RuntimeDirectoryMode=0750
+# Survives a power cut of the simulator, so a network saved with SAVE_CONFIG is still there after the reboot.
+StateDirectory=hosepipe-fake-wifi
+# Root and unsandboxed on purpose: this unit exists only in the simulator's throw-away guest, never on a device.
+
+[Install]
+WantedBy=multi-user.target

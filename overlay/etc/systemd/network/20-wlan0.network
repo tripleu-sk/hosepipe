@@ -1,0 +1,10 @@
+[Match]
+Name=wlan0
+
+[Network]
+DHCP=ipv4
+
+[DHCPv4]
+# The machine id is new at every boot (read-only root), so the default identifier derived from it would change
+# too, and with it the address the router hands out. The MAC address stays.
+ClientIdentifier=mac

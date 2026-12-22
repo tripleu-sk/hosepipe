@@ -1,0 +1,1364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hosepipe simulator</title>
+<style>
+:root {
+  --bg: #f6f7f9;
+  --text: #1b1f24;
+  --border: #6b7482;
+  --surface: #ffffff;
+  --text-on-tint: #1b1f24;
+  --cyan: #0086b8;
+  --yellow: #a87c00;
+  --orange: #c4620a;
+  --magenta: #c4006f;
+  --tint: 16%;
+  --focus: #1b1f24;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #21252b;
+    --text: #abb2bf;
+    --border: #7d8696;
+    --text-on-tint: #d7dce5;
+    --surface: #21252b;
+    --cyan: #00ADEE;
+    --yellow: #FDCE33;
+    --orange: #F69745;
+    --magenta: #EB008B;
+    --tint: 14%;
+    --focus: #FDCE33;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 16px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 18px;
+  line-height: 1.65;
+  font-variant-numeric: tabular-nums;
+}
+h1, h2 { font-size: 20px; font-weight: 600; margin: 0 0 8px; line-height: 1.4; }
+h1 { font-size: 22px; }
+p { margin: 0 0 10px; }
+.note { font-size: 16px; }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+  align-items: start;
+}
+.card, #summary {
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+}
+.wide { grid-column: 1 / -1; }
+#summary { border-width: 3px; }
+#summary.alarm { border-color: var(--magenta); }
+#state-line { font-size: 28px; line-height: 1.4; margin: 0 0 8px; }
+.badges { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 36px; padding: 2px 12px;
+  border: 2px solid var(--border); border-radius: 18px;
+  background: color-mix(in srgb, var(--accent, transparent) var(--tint), var(--surface));
+  border-color: var(--accent, var(--border));
+  color: var(--text-on-tint);
+}
+.level-on { --accent: var(--cyan); }
+.level-warn { --accent: var(--yellow); }
+.level-pending { --accent: var(--orange); }
+.level-fault { --accent: var(--magenta); }
+.badge svg, .legend svg { width: 16px; height: 16px; flex: none; }
+.alarm-badge { border-width: 4px; }
+#banner {
+  margin: 0 0 16px; padding: 12px 16px; border: 4px solid var(--yellow); border-radius: 8px;
+  background: color-mix(in srgb, var(--yellow) var(--tint), var(--surface));
+  color: var(--text-on-tint);
+}
+[hidden] { display: none !important; }
+button, input, select {
+  font: inherit; color: var(--text); background: var(--surface);
+  min-height: 44px; min-width: 44px;
+  border: 2px solid var(--border); border-radius: 6px; padding: 4px 12px;
+}
+input[type="number"] { width: 6.5em; text-align: right; }
+input[type="time"] { width: 8em; }
+input[type="text"] { width: 12em; }
+input[type="checkbox"] { width: 28px; min-width: 28px; min-height: 28px; padding: 0; margin: 0; }
+label.check { min-width: 44px; min-height: 44px; justify-content: center; margin: 0 4px 0 0; }
+.zone-row { display: grid; grid-template-columns: 5em 7em 1fr auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+.zone-row input[type="text"] { width: 100%; }
+.zone-row .feedback { grid-column: 2 / -1; margin: 0; min-height: 0; }
+button { cursor: pointer; border-color: var(--cyan); }
+button.danger { border-color: var(--magenta); }
+button.confirm { border-color: var(--orange); border-width: 4px; }
+button:disabled { cursor: progress; border-style: dashed; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+label { display: inline-flex; align-items: center; gap: 8px; margin: 0 12px 8px 0; min-height: 44px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.feedback { min-height: 1.65em; margin: 4px 0 0; }
+.feedback.error { border-left: 6px solid var(--magenta); padding-left: 8px; }
+.feedback.ok { border-left: 6px solid var(--cyan); padding-left: 8px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.tile {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  min-height: 84px; text-align: left; border-width: 2px; border-color: var(--border);
+  overflow: hidden;
+}
+.tile .zone-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
+.tile.on {
+  border-width: 4px; border-color: var(--cyan);
+  background: color-mix(in srgb, var(--cyan) var(--tint), var(--surface));
+  color: var(--text-on-tint);
+}
+.tile.selected { outline: 3px dashed var(--orange); outline-offset: 2px; }
+.on-pill { background: #00ADEE; color: #0b1216; padding: 0 8px; border-radius: 4px; }
+.bits { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-top: 8px; }
+.bit { border: 2px solid var(--border); border-radius: 6px; padding: 2px 6px; text-align: center; font-size: 16px; line-height: 1.4; }
+.bit.on { border-width: 4px; border-color: var(--cyan); background: color-mix(in srgb, var(--cyan) var(--tint), var(--surface)); color: var(--text-on-tint); }
+.bit.fault { border-width: 4px; border-color: var(--magenta); background: color-mix(in srgb, var(--magenta) var(--tint), var(--surface)); color: var(--text-on-tint); }
+@media (min-width: 920px) { .card-wide { grid-column: span 2; } }
+/* The device is drawn at its real size and scaled to the card by script, so it never scrolls sideways. */
+#device-slot { width: 100%; }
+#device-fit { overflow: visible; }
+#device {
+  display: flex; align-items: center; gap: 14px; padding: 18px; width: max-content;
+  background: #05070b; border-radius: 24px; transform-origin: top left;
+}
+.key-column { display: flex; flex-direction: column; gap: 26px; }
+button.device-key {
+  width: 40px; height: 40px; min-width: 40px; min-height: 40px; padding: 0; border: 0; border-radius: 10px;
+  background: #12161d; color: #f2e9a0; display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+button.device-key svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+button.device-key.pressed { background: #2a303b; transform: scale(0.92); }
+button.device-key.lit { color: #00ADEE; box-shadow: 0 0 12px 2px rgba(0, 173, 238, 0.55); }
+/* content-box: the 480 x 272 frame gets exactly that many CSS pixels; the border sits outside them. */
+#display-image { box-sizing: content-box; width: 480px; height: 272px; flex: none; image-rendering: pixelated; border: 2px solid var(--border); background: #000; display: block; touch-action: none; user-select: none; }
+ul.plain { list-style: none; padding: 0; margin: 0 0 8px; }
+ul.plain li { margin-bottom: 10px; }
+.program { border-top: 2px solid var(--border); padding-top: 8px; }
+.num { text-align: right; }
+#log {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; line-height: 1.65;
+  height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-all;
+  border: 2px solid var(--border); border-radius: 6px; padding: 8px; margin: 0;
+}
+.legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 16px; margin-top: 8px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+fieldset { border: 2px solid var(--border); border-radius: 6px; margin: 0 0 8px; padding: 8px 12px; }
+legend { padding: 0 6px; }
+</style>
+</head>
+<body>
+
+<div id="banner" role="alert" hidden>Simulator not reachable — the machine may be restarting. Still trying every second.</div>
+
+<section id="summary" aria-label="Summary">
+  <h1>Hosepipe simulator</h1>
+  <p id="state-line">Waiting for the first reading…</p>
+  <div id="alarms" class="badges" role="alert"></div>
+  <div id="badges" class="badges"></div>
+  <div id="clock-badges" class="badges"></div>
+  <p id="last-action" class="note" aria-live="polite">Last action: none yet.</p>
+  <div class="legend" id="legend"></div>
+</section>
+
+<main class="grid">
+
+  <section class="card" aria-labelledby="board-title">
+    <h2 id="board-title">Board</h2>
+    <p class="note">Zone terminals 1 to 12. Select a tile, then press Start zone.</p>
+    <div id="tiles" class="tiles"></div>
+    <div id="zone-start" class="row" hidden>
+      <label>Minutes (1 to 60) <input id="zone-start-minutes" type="number" min="1" max="60" step="1" value="1"></label>
+      <button id="zone-start-button" type="button">Start zone</button>
+    </div>
+    <p id="board-feedback" class="feedback" aria-live="polite"></p>
+    <h2>Register bits 15 to 0</h2>
+    <div id="bits" class="bits"></div>
+    <p id="outputs-line" class="note"></p>
+  </section>
+
+  <section class="card card-wide" aria-labelledby="display-title">
+    <h2 id="display-title">Display</h2>
+    <div id="device-slot"><div id="device-fit"><div id="device">
+      <div id="keys-left" class="key-column"></div>
+      <img id="display-image" width="480" height="272" draggable="false" alt="Device display, 480 by 272 pixels">
+      <div id="keys-right" class="key-column"></div>
+    </div></div></div>
+    <p class="note">Click or drag on the display: it is the touch panel.</p>
+    <p class="note">The five keys beside the screen are the device's touch keys.</p>
+    <p id="display-feedback" class="feedback" aria-live="polite"></p>
+    <p id="display-note" class="note" hidden>The display image is not available (the virtual framebuffer is missing).</p>
+  </section>
+
+  <section class="card" aria-labelledby="run-title">
+    <h2 id="run-title">Run</h2>
+    <div id="run-controls" class="row"></div>
+    <p id="run-feedback" class="feedback" aria-live="polite"></p>
+    <div id="run-info"></div>
+  </section>
+
+  <section class="card" aria-labelledby="programs-title">
+    <h2 id="programs-title">Programs</h2>
+    <ul id="program-list" class="plain"></ul>
+    <p id="program-feedback" class="feedback" aria-live="polite"></p>
+    <form id="program-form">
+      <h2>Add a program</h2>
+      <div class="row">
+        <label>Name (optional) <input id="program-name" type="text" maxlength="64"></label>
+        <label>Start time <input id="program-time" type="time" required></label>
+        <button id="program-now" type="button">Now + 2 min</button>
+      </div>
+      <fieldset id="program-weekdays"><legend>Weekdays</legend></fieldset>
+      <fieldset id="program-zones"><legend>Minutes per zone (tick the zones to water)</legend></fieldset>
+      <p class="note">Weather rules stay at the daemon defaults.</p>
+      <button id="program-save" type="submit">Add program</button>
+      <p id="program-form-feedback" class="feedback" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="zones-title">
+    <h2 id="zones-title">Zones</h2>
+    <div class="zone-row" aria-hidden="true"><span>Zone</span><span>Used</span><span>Name</span></div>
+    <div id="zone-rows"></div>
+  </section>
+
+  <section class="card" aria-labelledby="weather-title">
+    <h2 id="weather-title">Weather</h2>
+    <div id="weather-info"></div>
+    <form id="weather-form">
+      <div class="row">
+        <label>Temperature (°C) <input id="weather-temp" type="number" step="any" value="20"></label>
+        <label>Rain last 24 h (mm) <input id="weather-rain" type="number" step="any" min="0" value="0"></label>
+        <label>Forecast 24 h (mm) <input id="weather-forecast" type="number" step="any" min="0" value="0"></label>
+      </div>
+      <div class="row" id="weather-buttons"></div>
+    </form>
+    <p id="weather-feedback" class="feedback" aria-live="polite"></p>
+  </section>
+
+  <section class="card" aria-labelledby="clock-title">
+    <h2 id="clock-title">Clock and device settings</h2>
+    <p id="clock-info"></p>
+    <div id="clock-buttons" class="row"></div>
+    <form id="clock-form" class="row">
+      <label>Custom shift (seconds, negative goes back) <input id="clock-seconds" type="number" step="1" value="60"></label>
+      <button type="submit">Shift</button>
+    </form>
+    <div id="clock-sync" class="row"></div>
+    <p id="clock-feedback" class="feedback" aria-live="polite"></p>
+    <form id="settings-form" class="row">
+      <label>Device time zone (IANA name) <input id="settings-time-zone" type="text" maxlength="64" placeholder="Europe/Bratislava"></label>
+      <button type="submit">Save time zone</button>
+    </form>
+    <p id="settings-feedback" class="feedback" aria-live="polite"></p>
+    <p class="note">Stepping the clock is what a wrong NTP server does on a real device. A shift also stops network time sync.</p>
+  </section>
+
+  <section class="card" aria-labelledby="wifi-title">
+    <h2 id="wifi-title">Wi-Fi (pretend)</h2>
+    <p id="wifi-state"></p>
+    <ul id="wifi-networks"></ul>
+    <p class="note">The device scans these networks. Type the passphrase on its keyboard; wrong ones fail as on a real device.</p>
+  </section>
+
+  <section class="card" aria-labelledby="faults-title">
+    <h2 id="faults-title">Faults</h2>
+    <div id="fault-buttons" class="row"></div>
+    <p id="fault-feedback" class="feedback" aria-live="polite"></p>
+    <p class="note">Power cut resets the machine at once, without a clean shutdown. It boots again in about 30 seconds.</p>
+  </section>
+
+  <section class="card wide" aria-labelledby="log-title">
+    <h2 id="log-title">Log (last 200 journal lines of the Hosepipe units)</h2>
+    <pre id="log" tabindex="0"></pre>
+  </section>
+
+</main>
+
+<script>
+'use strict';
+
+const ZONE_COUNT = 12;
+const REGISTER_BITS = 16;
+// Zone terminal -> register bit, the same table as hosepipe/hardware/contract.py.
+const ZONE_TO_BIT = {1: 15, 2: 8, 3: 13, 4: 14, 5: 11, 6: 12, 7: 7, 8: 0, 9: 5, 10: 6, 11: 3, 12: 4};
+const BIT_TO_ZONE = {};
+for (const [zone, bit] of Object.entries(ZONE_TO_BIT)) BIT_TO_ZONE[bit] = Number(zone);
+const WEEKDAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const STATE_POLL_MS = 1000;
+const LOG_POLL_MS = 3000;
+const WIFI_POLL_MS = 2000;
+// The server holds a frame request for up to 25 s while the screen does not change.
+const DISPLAY_WAIT_TIMEOUT_MS = 35000;
+const DISPLAY_RETRY_MS = 1000;
+const FRAME_TOKEN_HEADER = 'X-Frame-Token';
+const KEY_PRESS_FEEDBACK_MS = 150;
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const DISPLAY_WIDTH = 480;
+const DISPLAY_HEIGHT = 272;
+// At most one touch request per this time: the guest answers one request at a time.
+const TOUCH_REQUEST_INTERVAL_MS = 60;
+const POWER_CUT_CONFIRM_MS = 6000;
+const POWER_CUT_MIN_DELAY_MS = 600;
+const STATE_TIMEOUT_MS = 4000;
+const LOG_TIMEOUT_MS = 4000;
+const WIFI_TIMEOUT_MS = 4000;
+const ACTION_TIMEOUT_MS = 10000;
+const UNREACHABLE_BANNER = 'Simulator not reachable — the machine may be restarting. Still trying every second.';
+const DEFAULT_LEAD_MINUTES = 2;
+const UNITS = {valve: 'hosepipe-valved', irrigation: 'hosepipe-irrigationd', display: 'hosepipe-display'};
+
+// The keys, with the icon paths of service/hosepipe/display/icons.py (24 x 24 grid); the Back key shows 'undo'.
+const DEVICE_KEYS = {
+  help: {label: 'Help', path: 'M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4M12 18v.5'},
+  zones: {label: 'Zones', path: 'M12 3c3 4 5 6.5 5 9.5a5 5 0 0 1-10 0C7 9.5 9 7 12 3z'},
+  settings: {label: 'Settings', path: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2'},
+  back: {label: 'Back', path: 'M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2'},
+  home: {label: 'Home', path: 'M3 11l9-8 9 8M5 10v10h14V10'},
+};
+const LEFT_KEYS = ['help', 'zones', 'settings'];
+const RIGHT_KEYS = ['back', 'home'];
+
+const view = {
+  state: null,
+  selectedZone: null,
+  pendingDeleteId: null,
+  programSignature: '',
+  zoneRows: {},
+  zoneTiles: {},
+  bitCells: {},
+  stateBusy: false,
+  logBusy: false,
+  wifiBusy: false,
+  lastTimeZone: 'UTC',
+  programTimeLocked: false,
+  signatures: {},
+  logText: null,
+  clockText: null,
+  settingsInput: null,
+  settingsDirty: false,
+  settingsShown: null,
+};
+
+const touch = {
+  pointerId: null,       // the pointer that is down on the display, or null
+  lastPoint: null,       // where the finger was last put or moved to
+  queue: [],             // touch requests not sent yet, oldest first; only the last one may be a move
+  sending: false,
+};
+
+const display = {
+  token: null,           // names the frame shown; the server answers the next request when the screen differs
+  request: null,         // the AbortController of the frame request in flight, or null
+  resumeWatching: null,  // resolves the wait of the frame loop while the tab is hidden
+  objectUrl: null,       // the address of the frame shown, revoked once the next one has loaded
+};
+
+// ---------- small DOM helpers (all server text goes in through textContent) ----------
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key in node) node[key] = value;
+    else node.setAttribute(key, value);
+  }
+  node.append(...children);
+  return node;
+}
+
+function byId(id) { return document.getElementById(id); }
+
+function replaceChildren(node, ...children) { node.replaceChildren(...children); }
+
+// Replacing a node's text every second would drop the person's text selection, so only write on change.
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+// Rebuild a card part only when what it shows changed, so its text stays selectable.
+function renderWhenChanged(key, signature, render) {
+  if (view.signatures[key] === signature) return;
+  view.signatures[key] = signature;
+  render();
+}
+
+const ICON_SHAPES = {
+  on: '<circle cx="8" cy="8" r="6" fill="currentColor"/>',
+  warn: '<path d="M8 1 L15 14 L1 14 Z" fill="none" stroke="currentColor" stroke-width="2"/>',
+  pending: '<path d="M8 1 L15 8 L8 15 L1 8 Z" fill="none" stroke="currentColor" stroke-width="2"/>',
+  fault: '<path d="M2 2 L14 14 M14 2 L2 14" stroke="currentColor" stroke-width="3"/>',
+  idle: '<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="2"/>',
+};
+
+function icon(level) {
+  // The HTML parser gives an inline <svg> its namespace; the markup is a constant of this file, not server text.
+  const holder = document.createElement('span');
+  holder.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${ICON_SHAPES[level] || ICON_SHAPES.idle}</svg>`;
+  return holder.firstChild;
+}
+
+function badge(level, text, extraClass = '') {
+  return el('span', {className: `badge level-${level} ${extraClass}`.trim()}, icon(level), text);
+}
+
+function makeButton(label, onClick, extraClass = '') {
+  const button = el('button', {type: 'button', className: extraClass, textContent: label});
+  button.addEventListener('click', () => onClick(button));
+  return button;
+}
+
+function setFeedback(node, kind, text) {
+  node.className = `feedback ${kind}`;
+  node.textContent = text;
+}
+
+// ---------- formatting ----------
+
+function pad2(number) { return String(number).padStart(2, '0'); }
+
+function formatMinute(startMinute) {
+  return `${pad2(Math.floor(startMinute / 60))}:${pad2(startMinute % 60)}`;
+}
+
+function formatDuration(totalSeconds) {
+  const seconds = Math.max(0, Math.ceil(totalSeconds));
+  return `${pad2(Math.floor(seconds / 60))}:${pad2(seconds % 60)}`;
+}
+
+function deviceTimeZone() {
+  const state = view.state;
+  const settings = state && state.daemon && state.daemon.settings;
+  const status = state && state.daemon && state.daemon.status;
+  const name = (settings && settings.time_zone) || (status && status.time_zone);
+  if (!name) return view.lastTimeZone; // the daemon is away: keep the last known zone
+  try {
+    new Intl.DateTimeFormat('en-GB', {timeZone: name});
+    view.lastTimeZone = name;
+  } catch (error) {
+    // an unknown zone name keeps the previous one
+  }
+  return view.lastTimeZone;
+}
+
+function formatInstant(iso) {
+  const instant = new Date(iso);
+  if (Number.isNaN(instant.getTime())) return String(iso);
+  return instant.toLocaleString('sv-SE', {timeZone: deviceTimeZone()});
+}
+
+function localMinuteOfDay(date) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: deviceTimeZone(), hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date);
+  const hour = Number(parts.find((part) => part.type === 'hour').value);
+  const minute = Number(parts.find((part) => part.type === 'minute').value);
+  return hour * 60 + minute;
+}
+
+function formatAge(iso) {
+  const state = view.state;
+  const now = state && state.clock ? new Date(state.clock.now) : new Date();
+  const seconds = Math.round((now - new Date(iso)) / 1000);
+  if (Number.isNaN(seconds)) return 'age unknown';
+  if (seconds < 90) return `${seconds} s ago`;
+  if (seconds < 5400) return `${Math.round(seconds / 60)} min ago`;
+  return `${(seconds / 3600).toFixed(1)} h ago`;
+}
+
+function zoneLabel(zoneNumber) {
+  const zone = findZone(zoneNumber);
+  return zone && zone.name ? `${zoneNumber} (${zone.name})` : String(zoneNumber);
+}
+
+function findZone(zoneNumber) {
+  const zones = view.state && view.state.daemon && view.state.daemon.zones;
+  return zones ? zones.find((zone) => zone.id === zoneNumber) : undefined;
+}
+
+// ---------- sending actions ----------
+
+async function fetchWithTimeout(url, options, timeoutMs, readBody) {
+  // The timer covers reading the body too: a machine reset mid-request must not hang the page.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  // The caller may cancel as well (the frame request, when the tab is hidden).
+  if (options.signal) options.signal.addEventListener('abort', () => controller.abort(), {once: true});
+  try {
+    const response = await fetch(url, {...options, signal: controller.signal});
+    return {response, body: await readBody(response)};
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error(`no answer within ${timeoutMs / 1000} s`);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendAction(name, args, feedback, button) {
+  if (button) button.disabled = true;
+  setFeedback(feedback, '', `${name}: sending…`);
+  let outcome = {ok: false, error: 'no answer'};
+  try {
+    const {body} = await fetchWithTimeout('/api/action', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({action: name, ...args}),
+    }, ACTION_TIMEOUT_MS, (response) => response.json());
+    outcome = body;
+  } catch (error) {
+    outcome = {ok: false, error: `request failed (${error.message}); the machine may be restarting`};
+  }
+  if (button) button.disabled = false;
+  const message = outcome.ok ? `${name}: done` : `${name} failed: ${outcome.error || 'unknown error'}`;
+  setFeedback(feedback, outcome.ok ? 'ok' : 'error', message);
+  setText(byId('last-action'), `Last action: ${message}`);
+  if (outcome.ok) pollState();
+  return outcome.ok;
+}
+
+// ---------- polling ----------
+
+function showBanner(text) {
+  setText(byId('banner'), text);
+  byId('banner').hidden = false;
+}
+
+async function fetchState() {
+  const {response, body} = await fetchWithTimeout('/api/state', {cache: 'no-store'}, STATE_TIMEOUT_MS,
+    (reply) => (reply.ok ? reply.json() : null));
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return body;
+}
+
+// A hidden tab asks for nothing: each open tab would otherwise pin a connection and a waiter slot of the server.
+function pageIsHidden() { return document.visibilityState === 'hidden'; }
+
+async function pollState() {
+  if (view.stateBusy || pageIsHidden()) return;
+  view.stateBusy = true;
+  try {
+    view.state = await fetchState();
+  } catch (error) {
+    showBanner(UNREACHABLE_BANNER);
+    view.stateBusy = false;
+    return;
+  }
+  try {
+    renderAll();
+    byId('banner').hidden = true;
+  } catch (error) {
+    console.error(error);
+    showBanner(`The page could not show the state: ${error.message}`);
+  } finally {
+    view.stateBusy = false;
+  }
+}
+
+async function pollLog() {
+  if (view.logBusy || pageIsHidden()) return;
+  view.logBusy = true;
+  try {
+    const {response, body} = await fetchWithTimeout('/api/log', {cache: 'no-store'}, LOG_TIMEOUT_MS,
+      (reply) => (reply.ok ? reply.text() : null));
+    if (response.ok) renderLog(body);
+  } catch (error) {
+    // The banner of the state poll already tells the machine is away; the old log stays visible.
+  } finally {
+    view.logBusy = false;
+  }
+}
+
+async function pollWifi() {
+  if (view.wifiBusy || pageIsHidden()) return;
+  view.wifiBusy = true;
+  try {
+    const {response, body} = await fetchWithTimeout('/api/wifi', {cache: 'no-store'}, WIFI_TIMEOUT_MS,
+      (reply) => (reply.ok ? reply.json() : null));
+    if (response.ok) renderWifi(body);
+  } catch (error) {
+    // The banner of the state poll already tells the machine is away; the old card stays visible.
+  } finally {
+    view.wifiBusy = false;
+  }
+}
+
+function showFrame(frame) {
+  const image = byId('display-image');
+  const previousUrl = display.objectUrl;
+  display.objectUrl = URL.createObjectURL(frame);
+  // The old frame stays on screen until the new one is decoded, then its memory is released.
+  image.addEventListener('load', () => { if (previousUrl) URL.revokeObjectURL(previousUrl); }, {once: true});
+  image.src = display.objectUrl;
+}
+
+async function fetchNextFrame(signal) {
+  const query = display.token === null ? '' : `?after=${encodeURIComponent(display.token)}`;
+  const {response, body} = await fetchWithTimeout(`/display/next${query}`, {cache: 'no-store', signal},
+    DISPLAY_WAIT_TIMEOUT_MS, (reply) => reply.blob());
+  if (!response.ok && response.status !== 204) throw new Error(`HTTP ${response.status}`);
+  const token = response.headers.get(FRAME_TOKEN_HEADER);
+  // Without a token the next request would return at once for ever.
+  if (!token) throw new Error('the frame has no token');
+  display.token = token;
+  if (response.status !== 204) showFrame(body);
+}
+
+// The server tells when the screen changed: ask for the next frame as soon as one arrived.
+async function watchDisplay() {
+  for (;;) {
+    if (pageIsHidden()) {
+      await new Promise((resolve) => { display.resumeWatching = resolve; });
+      continue;
+    }
+    display.request = new AbortController();
+    try {
+      await fetchNextFrame(display.request.signal);
+      byId('display-note').hidden = true;
+    } catch (error) {
+      if (pageIsHidden()) continue;  // the request was cancelled because the tab went away, nothing failed
+      byId('display-note').hidden = false;
+      await new Promise((resolve) => setTimeout(resolve, DISPLAY_RETRY_MS));
+    }
+  }
+}
+
+function onVisibilityChange() {
+  if (pageIsHidden()) {
+    if (display.request) display.request.abort();
+    return;
+  }
+  if (display.resumeWatching) display.resumeWatching();
+  display.resumeWatching = null;
+  pollState();  // catch up at once instead of at the next tick
+  pollLog();
+  pollWifi();
+}
+
+// ---------- touch panel ----------
+
+function clamp(value, minimum, maximum) { return Math.min(Math.max(value, minimum), maximum); }
+
+// The display pixel under a point given in unscaled CSS pixels from the image's border-box corner, for a picture
+// of `width` x `height` CSS pixels inside a border of `borderLeft` / `borderTop`. The checks that matter, for the
+// 480 x 272 picture inside a 2 px border: offset 2 (the first content pixel) gives (0, 0), and offset 2 + 479.9
+// (the last content pixel) gives 479, on the vertical axis 271. A point on the border is clamped to the edge.
+function displayPixelAt(offsetX, offsetY, borderLeft, borderTop, width, height) {
+  const x = (offsetX - borderLeft) * DISPLAY_WIDTH / width;
+  const y = (offsetY - borderTop) * DISPLAY_HEIGHT / height;
+  return {x: clamp(Math.floor(x), 0, DISPLAY_WIDTH - 1), y: clamp(Math.floor(y), 0, DISPLAY_HEIGHT - 1)};
+}
+
+// The pointer position in display pixels, or null while the image has no size.
+function touchPoint(event) {
+  const image = byId('display-image');
+  const box = image.getBoundingClientRect();
+  if (!image.clientWidth || !image.clientHeight) return null;
+  // The device may be scaled down: the box is what the pointer sees, offsetWidth is the unscaled layout size.
+  const scale = box.width / image.offsetWidth;
+  return displayPixelAt((event.clientX - box.left) / scale, (event.clientY - box.top) / scale,
+    image.clientLeft, image.clientTop, image.clientWidth, image.clientHeight);
+}
+
+function queueTouch(phase, point) {
+  touch.lastPoint = point;
+  const request = {phase, x: point.x, y: point.y};
+  const last = touch.queue[touch.queue.length - 1];
+  // An unsent move is out of date as soon as a newer position exists; down and up are never dropped.
+  if (phase === 'move' && last && last.phase === 'move') touch.queue[touch.queue.length - 1] = request;
+  else touch.queue.push(request);
+  sendQueuedTouches();
+}
+
+// Panel input is sent without the "sending…" message of sendAction: it would flash at every touch.
+async function postPanelAction(body, label) {
+  const feedback = byId('display-feedback');
+  let outcome;
+  try {
+    const {body: reply} = await fetchWithTimeout('/api/action', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    }, ACTION_TIMEOUT_MS, (response) => response.json());
+    outcome = reply;
+  } catch (error) {
+    outcome = {ok: false, error: `request failed (${error.message})`};
+  }
+  if (outcome.ok) setFeedback(feedback, '', '');
+  else setFeedback(feedback, 'error', `${label} failed: ${outcome.error || 'unknown error'}`);
+}
+
+function postTouch(request) {
+  return postPanelAction({action: 'touch', ...request}, `touch ${request.phase}`);
+}
+
+async function sendQueuedTouches() {
+  if (touch.sending) return;
+  touch.sending = true;
+  try {
+    while (touch.queue.length > 0) {
+      const request = touch.queue.shift();
+      const startedAt = Date.now();
+      await postTouch(request);
+      const remaining = TOUCH_REQUEST_INTERVAL_MS - (Date.now() - startedAt);
+      if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
+    }
+  } finally {
+    touch.sending = false;
+  }
+}
+
+function onDisplayPointerDown(event) {
+  // One finger only; for a mouse only the main button.
+  if (touch.pointerId !== null || event.button !== 0) return;
+  const point = touchPoint(event);
+  if (!point) return;
+  event.preventDefault();
+  touch.pointerId = event.pointerId;
+  event.currentTarget.setPointerCapture(event.pointerId);
+  queueTouch('down', point);
+}
+
+function onDisplayPointerMove(event) {
+  if (event.pointerId !== touch.pointerId) return;
+  const point = touchPoint(event);
+  if (point) queueTouch('move', point);
+}
+
+function onDisplayPointerEnd(event) {
+  if (event.pointerId !== touch.pointerId) return;
+  touch.pointerId = null;
+  // The last position always reaches the guest before the release; a cancelled pointer has no valid position.
+  const point = event.type === 'pointerup' ? touchPoint(event) : null;
+  if (point) queueTouch('move', point);
+  queueTouch('up', touch.lastPoint);
+}
+
+// ---------- the device's keys and its scale ----------
+
+function keyIcon(path) {
+  // Built with createElementNS: the paths are constants of this file, never server text.
+  const svg = document.createElementNS(SVG_NAMESPACE, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const shape = document.createElementNS(SVG_NAMESPACE, 'path');
+  shape.setAttribute('d', path);
+  svg.appendChild(shape);
+  return svg;
+}
+
+function pressKey(name, button) {
+  button.classList.add('pressed');
+  setTimeout(() => button.classList.remove('pressed'), KEY_PRESS_FEEDBACK_MS);
+  postPanelAction({action: 'key', key: name}, `${name} key`);
+}
+
+function buildDeviceKeys() {
+  const columns = [[byId('keys-left'), LEFT_KEYS], [byId('keys-right'), RIGHT_KEYS]];
+  for (const [column, names] of columns) {
+    for (const name of names) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'device-key';
+      button.id = `device-key-${name}`;
+      button.title = `${DEVICE_KEYS[name].label} key`;
+      button.setAttribute('aria-label', `${DEVICE_KEYS[name].label} key`);
+      button.appendChild(keyIcon(DEVICE_KEYS[name].path));
+      button.addEventListener('click', () => pressKey(name, button));
+      column.appendChild(button);
+    }
+  }
+}
+
+// The Zones key glows while a zone waters, as the lit key of the device does.
+function renderDeviceKeys() {
+  const status = view.state && view.state.daemon && view.state.daemon.status;
+  byId('device-key-zones').classList.toggle('lit', Boolean(status && status.active));
+}
+
+// Scales the whole device down to the card, so it never scrolls sideways; pointer mapping reads the scaled box.
+function fitDevice() {
+  const device = byId('device');
+  const scale = Math.min(1, byId('device-slot').clientWidth / device.offsetWidth);
+  device.style.transform = scale < 1 ? `scale(${scale})` : '';
+  byId('device-fit').style.width = `${device.offsetWidth * scale}px`;
+  byId('device-fit').style.height = `${device.offsetHeight * scale}px`;
+}
+
+// ---------- rendering ----------
+
+function renderAll() {
+  fillDefaultProgramTime();
+  renderSummary();
+  renderDeviceKeys();
+  renderBoard();
+  renderRun();
+  renderPrograms();
+  renderZones();
+  renderWeather();
+  renderClock();
+  renderSettings();
+}
+
+function boardAlarms(state) {
+  const board = state.board;
+  const daemon = state.daemon;
+  const alarms = [];
+  if (!board || !board.available) return alarms;
+  const energised = board.energised_zones.length + board.energised_unwired_bits.length;
+  if (energised > 1) alarms.push('FAULT: more than one output energised');
+  if (board.energised_unwired_bits.length > 0) alarms.push('FAULT: unwired output energised');
+  const idle = daemon.reachable && daemon.status && daemon.status.active === null;
+  if (idle && energised > 0) alarms.push('FAULT: valve open but daemon reports idle');
+  return alarms;
+}
+
+function unitBadge(label, unitState) {
+  const level = unitState === 'active' ? 'on' : (unitState === 'failed' ? 'fault' : 'warn');
+  return badge(level, `${label}: ${unitState || 'unknown'}`);
+}
+
+function renderSummary() {
+  const state = view.state;
+  const daemon = state.daemon;
+  const status = daemon.status;
+  const stateLine = byId('state-line');
+  if (status && status.active) {
+    setText(stateLine,
+      `Watering zone ${zoneLabel(status.active.zone)} — ${formatDuration(status.active.remaining_seconds)} left`);
+  } else {
+    setText(stateLine, daemon.reachable ? 'Idle' : 'Idle (irrigation daemon not reachable)');
+  }
+
+  const alarms = boardAlarms(state);
+  byId('summary').classList.toggle('alarm', alarms.length > 0);
+  renderWhenChanged('alarms', JSON.stringify(alarms), () => {
+    replaceChildren(byId('alarms'), ...alarms.map((text) => badge('fault', text, 'alarm-badge')));
+  });
+
+  const badges = [
+    unitBadge('Valve daemon', state.units['hosepipe-valved']),
+    unitBadge('Irrigation daemon', state.units['hosepipe-irrigationd']),
+    unitBadge('Display', state.units['hosepipe-display']),
+    unitBadge('System helper', state.units['hosepipe-system']),
+    unitBadge('Pretend Wi-Fi', state.units['hosepipe-fake-wifi']),
+    daemon.reachable ? badge('on', 'Daemon reachable') : badge('fault', `Daemon not reachable: ${daemon.error || ''}`),
+    state.network.up ? badge('on', 'Network up') : badge('warn', 'Network down'),
+  ];
+  setText(view.clockText, `Clock: ${formatInstant(state.clock.now)} (${deviceTimeZone()}), network time sync ${
+    state.clock.synchronised_by_network ? 'on' : 'off'}`);
+  if (!state.board.available) badges.push(badge('warn', 'Board file missing (valve daemon down?)'));
+  if (status) {
+    if (status.store_error) badges.push(badge('fault', `Store error: ${status.store_error}`));
+    else if (status.store_failed) badges.push(badge('fault', 'Store failed'));
+    if (status.close_pending) badges.push(badge('pending', 'Close pending (a valve did not confirm closed)'));
+    if (!status.valves_reachable) badges.push(badge('fault', 'Valve daemon not reachable from irrigation daemon'));
+    if (!status.clock_valid) badges.push(badge('warn', 'Clock not valid'));
+    if (!status.automatic_allowed) badges.push(badge('warn', 'Automatic starts blocked'));
+  }
+  renderWhenChanged('badges', badges.map((node) => node.textContent).join('|'), () => {
+    replaceChildren(byId('badges'), ...badges);
+  });
+}
+
+function renderBoard() {
+  const board = view.state.board;
+  const energisedZones = new Set(board.energised_zones);
+  const energisedBits = new Set(board.energised_bits);
+  const unwired = new Set(board.energised_unwired_bits);
+  for (let zoneNumber = 1; zoneNumber <= ZONE_COUNT; zoneNumber += 1) {
+    const zone = findZone(zoneNumber);
+    const tile = view.zoneTiles[zoneNumber];
+    const isOn = energisedZones.has(zoneNumber);
+    tile.button.classList.toggle('on', isOn);
+    setText(tile.state, isOn ? 'ON' : 'off');
+    tile.state.className = isOn ? 'on-pill' : '';
+    setText(tile.name, zone && zone.name ? zone.name : '');
+    setText(tile.used, zone && zone.used ? 'used' : 'not used');
+  }
+  for (let bit = REGISTER_BITS - 1; bit >= 0; bit -= 1) {
+    const cell = view.bitCells[bit];
+    const isOn = energisedBits.has(bit);
+    cell.classList.toggle('on', isOn && !unwired.has(bit));
+    cell.classList.toggle('fault', unwired.has(bit));
+    setText(cell.firstChild, isOn ? `bit ${bit}: ON` : `bit ${bit}: 0`);
+  }
+  setText(byId('outputs-line'), board.available
+    ? `Output enable: ${board.outputs_enabled ? 'outputs enabled' : 'outputs disabled (all valves off)'}. Latched value: ${board.latched}.`
+    : 'Board state unavailable: the valve daemon is not writing the board file.');
+}
+
+function describeActive(active) {
+  const queued = active.queued_zones.length ? `; queued zones: ${active.queued_zones.join(', ')}` : '';
+  const queuedPrograms = active.queued_program_ids.length
+    ? `; queued programs: ${active.queued_program_ids.join(', ')}` : '';
+  const source = active.program_id ? `program ${active.program_id}` : 'manual start';
+  return `Zone ${zoneLabel(active.zone)}, ${source}, step ${active.position} of ${active.step_count}, ` +
+    `${formatDuration(active.remaining_seconds)} left of ${formatDuration(active.total_seconds)}${queued}${queuedPrograms}`;
+}
+
+function describeDecision(decision) {
+  const reason = decision.skip_reason ? `, skip reason: ${decision.skip_reason}` : '';
+  return `${decision.percent}% of the planned time${reason}, weather ${decision.weather_used ? 'used' : 'not used'}`;
+}
+
+function renderRun() {
+  const status = view.state.daemon.status;
+  const lines = [];
+  if (!status) {
+    lines.push(el('li', {textContent: 'No status: the irrigation daemon is not reachable.'}));
+  } else {
+    lines.push(el('li', {textContent: status.active ? `Running: ${describeActive(status.active)}` : 'Nothing is running.'}));
+    if (status.upcoming) {
+      lines.push(el('li', {textContent:
+        `Next start: program ${status.upcoming.program_id} at ${formatInstant(status.upcoming.starts_at)} ` +
+        `(${describeDecision(status.upcoming.decision)})`}));
+    }
+    for (const [programId, result] of Object.entries(status.last_decisions || {})) {
+      lines.push(el('li', {textContent:
+        `Last start of program ${programId}: ${result.outcome} at ${formatInstant(result.starts_at)} ` +
+        `(${describeDecision(result.decision)})`}));
+    }
+  }
+  renderWhenChanged('run', lines.map((node) => node.textContent).join('\n'), () => {
+    replaceChildren(byId('run-info'), el('ul', {className: 'plain'}, ...lines));
+  });
+}
+
+function describeProgram(program) {
+  const days = program.weekdays.length === 7 ? 'every day' : program.weekdays.map((day) => WEEKDAY_NAMES[day]).join(' ');
+  const zones = program.zones.map((entry) => `zone ${entry.zone} ${entry.minutes} min`).join(', ');
+  return `${formatMinute(program.start_minute)} · ${days} · ${zones || 'no zones'}`;
+}
+
+function programRow(program) {
+  const title = program.name || `Program ${program.id}`;
+  const feedback = byId('program-feedback');
+  const header = el('div', {textContent: `${title} (id ${program.id}) — ${program.enabled ? 'enabled' : 'disabled'}`});
+  const details = el('div', {textContent: describeProgram(program), className: 'note'});
+  const buttons = el('div', {className: 'row'});
+  buttons.append(makeButton('Run now', (button) => sendAction('run_program', {program_id: program.id}, feedback, button)));
+  if (view.pendingDeleteId === program.id) {
+    buttons.append(
+      el('span', {textContent: `Delete "${title}"?`}),
+      makeButton('Yes, delete', (button) => confirmDelete(program.id, feedback, button), 'danger confirm'),
+      makeButton('Cancel', () => { view.pendingDeleteId = null; renderPrograms(); }),
+    );
+  } else {
+    buttons.append(makeButton('Delete', () => { view.pendingDeleteId = program.id; renderPrograms(); }, 'danger'));
+  }
+  return el('li', {className: 'program'}, header, details, buttons);
+}
+
+async function confirmDelete(programId, feedback, button) {
+  await sendAction('delete_program', {program_id: programId}, feedback, button);
+  view.pendingDeleteId = null;
+  renderPrograms();
+}
+
+function renderPrograms() {
+  const programs = view.state.daemon.programs;
+  const signature = JSON.stringify([programs, view.pendingDeleteId, deviceTimeZone()]);
+  if (signature === view.programSignature) return;
+  view.programSignature = signature;
+  const list = byId('program-list');
+  if (!programs) {
+    replaceChildren(list, el('li', {textContent: 'Programs unavailable: the irrigation daemon is not reachable.'}));
+  } else if (programs.length === 0) {
+    replaceChildren(list, el('li', {textContent: 'No programs yet.'}));
+  } else {
+    replaceChildren(list, ...programs.map(programRow));
+  }
+}
+
+function renderZones() {
+  const zones = view.state.daemon.zones;
+  if (!zones) return;
+  for (const zone of zones) {
+    const row = view.zoneRows[zone.id];
+    const json = JSON.stringify(zone);
+    if (!row || row.shownJson === json) continue;
+    // A row being typed in or edited but not saved is skipped and not marked as shown, so it is retried later.
+    if (row.dirty || row.name === document.activeElement || row.used === document.activeElement) continue;
+    row.used.checked = zone.used;
+    row.name.value = zone.name || '';
+    row.shownJson = json;
+  }
+}
+
+function weatherLines(status) {
+  if (!status) return ['No status: the irrigation daemon is not reachable.'];
+  if (!status.weather) return [`No weather reading (source: ${status.weather_source || 'none'}).`];
+  const weather = status.weather;
+  return [
+    `Source: ${status.weather_source || 'unknown'}, measured ${formatInstant(weather.measured_at)} (${formatAge(weather.measured_at)})`,
+    `Temperature ${weather.outdoor_celsius} °C, rain last 24 h ${weather.rain_24h_mm} mm, forecast 24 h ${weather.forecast_24h_mm} mm`,
+  ];
+}
+
+function renderWeather() {
+  const lines = weatherLines(view.state.daemon.status);
+  renderWhenChanged('weather', lines.join('\n'), () => {
+    replaceChildren(byId('weather-info'), ...lines.map((text) => el('p', {textContent: text})));
+  });
+}
+
+function renderClock() {
+  const clock = view.state.clock;
+  setText(byId('clock-info'),
+    `Guest time: ${formatInstant(clock.now)} (${deviceTimeZone()}). Network time sync is ${clock.synchronised_by_network ? 'on' : 'off'}.`);
+}
+
+function describePassphrase(network) {
+  if (!network.secured) return 'open, no passphrase';
+  return network.passphrase === null ? 'passphrase unknown: always fails' : `passphrase: ${network.passphrase}`;
+}
+
+function renderWifi(wifi) {
+  const stateLine = wifi.available
+    ? (wifi.connected_ssid === null ? 'Not connected.' : `Connected to ${wifi.connected_ssid}.`)
+    : `The pretend supplicant does not answer: ${wifi.error}`;
+  setText(byId('wifi-state'), stateLine);
+  renderWhenChanged('wifi', JSON.stringify(wifi.networks), () => {
+    replaceChildren(byId('wifi-networks'), ...wifi.networks.map((network) => el('li', {
+      textContent: `${network.ssid} (${network.signal_dbm} dBm) - ${describePassphrase(network)}`,
+    })));
+  });
+}
+
+function renderLog(text) {
+  if (text === view.logText) return;
+  const log = byId('log');
+  const nearEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  log.textContent = text;
+  view.logText = text;
+  if (nearEnd) log.scrollTop = log.scrollHeight;
+}
+
+// ---------- building the cards (once) ----------
+
+function buildTiles() {
+  const feedback = byId('board-feedback');
+  for (let zoneNumber = 1; zoneNumber <= ZONE_COUNT; zoneNumber += 1) {
+    const heading = el('span', {textContent: `Zone ${zoneNumber}`});
+    const state = el('span', {textContent: 'off'});
+    const name = el('span', {className: 'zone-name'});
+    const used = el('span', {className: 'zone-name', textContent: 'not used'});
+    const button = el('button', {type: 'button', className: 'tile'}, heading, state, name, used);
+    button.addEventListener('click', () => selectZone(zoneNumber));
+    view.zoneTiles[zoneNumber] = {button, state, name, used};
+  }
+  replaceChildren(byId('tiles'), ...Object.values(view.zoneTiles).map((tile) => tile.button));
+  byId('zone-start-button').addEventListener('click', async (event) => {
+    const minutes = Number(byId('zone-start-minutes').value);
+    await sendAction('start_zone', {zone: view.selectedZone, minutes}, feedback, event.currentTarget);
+  });
+}
+
+function selectZone(zoneNumber) {
+  view.selectedZone = zoneNumber;
+  for (const [number, tile] of Object.entries(view.zoneTiles)) {
+    tile.button.classList.toggle('selected', Number(number) === zoneNumber);
+  }
+  byId('zone-start').hidden = false;
+  byId('zone-start-button').textContent = `Start zone ${zoneNumber}`;
+  byId('zone-start-minutes').focus();
+}
+
+function buildBits() {
+  const cells = [];
+  for (let bit = REGISTER_BITS - 1; bit >= 0; bit -= 1) {
+    const zone = BIT_TO_ZONE[bit];
+    const cell = el('div', {className: 'bit'}, el('div', {textContent: `bit ${bit}: 0`}),
+      el('div', {textContent: zone ? `zone ${zone}` : '— (unwired)'}));
+    view.bitCells[bit] = cell;
+    cells.push(cell);
+  }
+  replaceChildren(byId('bits'), ...cells);
+}
+
+function buildRunControls() {
+  const feedback = byId('run-feedback');
+  byId('run-controls').append(
+    makeButton('Stop', (button) => sendAction('stop', {}, feedback, button), 'danger'),
+    makeButton('Skip step', (button) => sendAction('skip_step', {}, feedback, button)),
+  );
+}
+
+function buildProgramForm() {
+  const feedback = byId('program-form-feedback');
+  const weekdays = byId('program-weekdays');
+  WEEKDAY_NAMES.forEach((name, index) => {
+    weekdays.append(el('label', {}, el('input', {type: 'checkbox', checked: true, value: String(index)}), name));
+  });
+  const zones = byId('program-zones');
+  for (let zoneNumber = 1; zoneNumber <= ZONE_COUNT; zoneNumber += 1) {
+    zones.append(el('label', {},
+      el('input', {type: 'checkbox', value: String(zoneNumber), 'aria-label': `Water zone ${zoneNumber}`}),
+      `Zone ${zoneNumber} (min)`,
+      el('input', {type: 'number', min: '1', max: '60', step: '1', value: '5', 'aria-label': `Minutes for zone ${zoneNumber}`})));
+  }
+  byId('program-now').addEventListener('click', setTimeToNowPlusLead);
+  byId('program-time').addEventListener('input', () => { view.programTimeLocked = true; });
+  byId('program-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    await submitProgram(feedback, byId('program-save'));
+  });
+}
+
+function setTimeToNowPlusLead() {
+  if (!view.state) return;
+  const minute = (localMinuteOfDay(new Date(view.state.clock.now)) + DEFAULT_LEAD_MINUTES) % 1440;
+  byId('program-time').value = formatMinute(minute);
+  view.programTimeLocked = true;
+}
+
+// The first state that arrives fills the start time from the guest clock; after that only the button or the person changes it.
+function fillDefaultProgramTime() {
+  if (!view.programTimeLocked) setTimeToNowPlusLead();
+}
+
+function readProgramForm() {
+  const timeText = byId('program-time').value;
+  if (!/^\d\d:\d\d$/.test(timeText)) return {error: 'Choose a start time.'};
+  const [hours, minutes] = timeText.split(':').map(Number);
+  const weekdays = [...byId('program-weekdays').querySelectorAll('input')]
+    .filter((input) => input.checked).map((input) => Number(input.value));
+  const zones = [...byId('program-zones').querySelectorAll('label')]
+    .map((label) => label.querySelectorAll('input'))
+    .filter((inputs) => inputs[0].checked)
+    .map((inputs) => ({zone: Number(inputs[0].value), minutes: Number(inputs[1].value)}));
+  if (zones.length === 0) return {error: 'Tick at least one zone.'};
+  const program = {id: 0, enabled: true, start_minute: hours * 60 + minutes, weekdays, zones};
+  const name = byId('program-name').value.trim();
+  if (name) program.name = name;
+  return {program};
+}
+
+async function submitProgram(feedback, button) {
+  const {program, error} = readProgramForm();
+  if (error) {
+    setFeedback(feedback, 'error', error);
+    return;
+  }
+  await sendAction('save_program', {program}, feedback, button);
+}
+
+function buildZoneRows() {
+  const rows = [];
+  for (let zoneNumber = 1; zoneNumber <= ZONE_COUNT; zoneNumber += 1) {
+    const used = el('input', {type: 'checkbox'});
+    const name = el('input', {type: 'text', maxLength: 64, 'aria-label': `Zone ${zoneNumber} name`});
+    const feedback = el('span', {className: 'feedback', 'aria-live': 'polite'});
+    const row = {used, name, dirty: false, shownJson: null};
+    const markDirty = () => { row.dirty = true; };
+    used.addEventListener('change', markDirty);
+    name.addEventListener('input', markDirty);
+    const save = makeButton('Save', (button) => saveZone(zoneNumber, row, feedback, button));
+    view.zoneRows[zoneNumber] = row;
+    rows.push(el('div', {className: 'zone-row'}, el('span', {textContent: `Zone ${zoneNumber}`}),
+      el('label', {className: 'check'}, used, 'used'), name, save, feedback));
+  }
+  replaceChildren(byId('zone-rows'), ...rows);
+}
+
+async function saveZone(zoneNumber, row, feedback, button) {
+  const current = findZone(zoneNumber);
+  const trimmed = row.name.value.trim();
+  const zone = {id: zoneNumber, used: row.used.checked, name: trimmed || null, photo: current ? current.photo : null};
+  const saved = await sendAction('save_zone', {zone}, feedback, button);
+  if (!saved) return;
+  row.dirty = false;
+  row.shownJson = null; // show what the daemon stored at the next poll
+}
+
+function buildWeather() {
+  const feedback = byId('weather-feedback');
+  const fields = {temp: byId('weather-temp'), rain: byId('weather-rain'), forecast: byId('weather-forecast')};
+  const submit = (button, values) => {
+    fields.temp.value = values.temp;
+    fields.rain.value = values.rain;
+    fields.forecast.value = values.forecast;
+    return sendAction('set_weather', {
+      outdoor_celsius: Number(values.temp), rain_24h_mm: Number(values.rain), forecast_24h_mm: Number(values.forecast),
+    }, feedback, button);
+  };
+  const readFields = () => ({temp: fields.temp.value, rain: fields.rain.value, forecast: fields.forecast.value});
+  const buttons = byId('weather-buttons');
+  const send = el('button', {type: 'submit', textContent: 'Set weather'});
+  buttons.append(
+    send,
+    makeButton('Dry and hot', (button) => submit(button, {temp: 35, rain: 0, forecast: 0})),
+    makeButton('Rained 12 mm', (button) => submit(button, {temp: 15, rain: 12, forecast: 0})),
+    makeButton('Frost', (button) => submit(button, {temp: -3, rain: 0, forecast: 0})),
+    makeButton('Clear station reading', (button) => sendAction('clear_weather', {}, feedback, button)),
+  );
+  byId('weather-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const values = readFields();
+    if (Object.values(values).some((text) => text === '' || !Number.isFinite(Number(text)))) {
+      setFeedback(feedback, 'error', 'Enter a number in every weather field.');
+      return;
+    }
+    submit(send, values);
+  });
+}
+
+function buildClock() {
+  const feedback = byId('clock-feedback');
+  const buttons = byId('clock-buttons');
+  buttons.append(
+    makeButton('+1 h', (button) => sendAction('shift_clock', {seconds: 3600}, feedback, button), 'danger'),
+    makeButton('+1 day', (button) => sendAction('shift_clock', {seconds: 86400}, feedback, button), 'danger'),
+    makeButton('−1 h', (button) => sendAction('shift_clock', {seconds: -3600}, feedback, button), 'danger'),
+    makeButton('−1 day', (button) => sendAction('shift_clock', {seconds: -86400}, feedback, button), 'danger'),
+  );
+  byId('clock-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const seconds = Number(byId('clock-seconds').value);
+    if (!Number.isInteger(seconds) || seconds === 0) {
+      setFeedback(feedback, 'error', 'Enter a whole number of seconds that is not 0.');
+      return;
+    }
+    await sendAction('shift_clock', {seconds}, feedback, event.submitter);
+  });
+  byId('clock-sync').append(
+    makeButton('Network time sync on', (button) => sendAction('set_network_time', {enabled: true}, feedback, button)),
+    makeButton('Network time sync off', (button) => sendAction('set_network_time', {enabled: false}, feedback, button)),
+  );
+}
+
+function renderSettings() {
+  const settings = view.state.daemon.settings;
+  const input = view.settingsInput;
+  if (!settings || !settings.time_zone || settings.time_zone === view.settingsShown) return;
+  if (view.settingsDirty || input === document.activeElement) return;
+  input.value = settings.time_zone;
+  view.settingsShown = settings.time_zone;
+}
+
+function buildSettings() {
+  const feedback = byId('settings-feedback');
+  view.settingsInput = byId('settings-time-zone');
+  view.settingsInput.addEventListener('input', () => { view.settingsDirty = true; });
+  byId('settings-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const timeZone = view.settingsInput.value.trim();
+    if (!timeZone) {
+      setFeedback(feedback, 'error', 'Enter a time zone name such as Europe/Bratislava.');
+      return;
+    }
+    const saved = await sendAction('save_settings', {settings: {time_zone: timeZone}}, feedback, event.submitter);
+    if (!saved) return;
+    view.settingsDirty = false;
+    view.settingsShown = null;
+  });
+}
+
+function buildClockBadge() {
+  view.clockText = el('span');
+  byId('clock-badges').append(el('span', {className: 'badge level-idle'}, icon('idle'), view.clockText));
+}
+
+function buildFaults() {
+  const feedback = byId('fault-feedback');
+  const buttons = byId('fault-buttons');
+  buttons.append(
+    makeButton('Restart valve daemon', (button) => sendAction('restart_unit', {unit: UNITS.valve}, feedback, button)),
+    makeButton('Kill valve daemon (crash)', (button) => sendAction('kill_unit', {unit: UNITS.valve}, feedback, button), 'danger'),
+    makeButton('Restart irrigation daemon', (button) => sendAction('restart_unit', {unit: UNITS.irrigation}, feedback, button)),
+    makeButton('Kill irrigation daemon (crash)', (button) => sendAction('kill_unit', {unit: UNITS.irrigation}, feedback, button), 'danger'),
+    makeButton('Restart display', (button) => sendAction('restart_unit', {unit: UNITS.display}, feedback, button)),
+    makeButton('Kill display (crash)', (button) => sendAction('kill_unit', {unit: UNITS.display}, feedback, button), 'danger'),
+    makeButton('Network down', (button) => sendAction('set_network', {up: false}, feedback, button)),
+    makeButton('Network up', (button) => sendAction('set_network', {up: true}, feedback, button)),
+    buildPowerCutButton(feedback),
+  );
+}
+
+function buildPowerCutButton(feedback) {
+  let armedTimer = null;
+  let armedAt = 0;
+  const disarm = (button, message) => {
+    armedTimer = null;
+    button.textContent = 'Power cut';
+    button.classList.remove('confirm');
+    setFeedback(feedback, '', message);
+  };
+  return makeButton('Power cut', async (button) => {
+    if (armedTimer === null) {
+      button.textContent = 'Click again to confirm the power cut';
+      button.classList.add('confirm');
+      armedAt = Date.now();
+      setFeedback(feedback, '', `Power cut armed: click the button again within ${POWER_CUT_CONFIRM_MS / 1000} s to confirm.`);
+      armedTimer = setTimeout(() => disarm(button, 'Power cut cancelled.'), POWER_CUT_CONFIRM_MS);
+      return;
+    }
+    // A fast double-click must not fire it.
+    if (Date.now() - armedAt < POWER_CUT_MIN_DELAY_MS) return;
+    clearTimeout(armedTimer);
+    disarm(button, 'Power cut sent…');
+    await sendAction('power_cut', {}, feedback, button);
+  }, 'danger');
+}
+
+function buildLegend() {
+  const entries = [
+    ['on', 'cyan: on, running, healthy'],
+    ['warn', 'yellow: warning'],
+    ['pending', 'orange: pending or needs confirmation'],
+    ['fault', 'magenta: fault or destructive'],
+    ['idle', 'neutral: idle, information'],
+  ];
+  const legend = byId('legend');
+  for (const [level, text] of entries) {
+    legend.append(el('span', {}, icon(level), text));
+  }
+}
+
+function buildPage() {
+  buildLegend();
+  buildDeviceKeys();
+  fitDevice();
+  new ResizeObserver(fitDevice).observe(byId('device-slot'));
+  buildTiles();
+  buildBits();
+  buildRunControls();
+  buildProgramForm();
+  buildZoneRows();
+  buildWeather();
+  buildClock();
+  buildSettings();
+  buildClockBadge();
+  buildFaults();
+  const image = byId('display-image');
+  image.addEventListener('pointerdown', onDisplayPointerDown);
+  image.addEventListener('pointermove', onDisplayPointerMove);
+  image.addEventListener('pointerup', onDisplayPointerEnd);
+  image.addEventListener('pointercancel', onDisplayPointerEnd);
+}
+
+buildPage();
+pollState();
+pollLog();
+pollWifi();
+document.addEventListener('visibilitychange', onVisibilityChange);
+watchDisplay();
+setInterval(pollState, STATE_POLL_MS);
+setInterval(pollLog, LOG_POLL_MS);
+setInterval(pollWifi, WIFI_POLL_MS);
+</script>
+</body>
+</html>

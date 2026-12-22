@@ -1,0 +1,41 @@
+[Unit]
+Description=Hosepipe boot progress bar (under the logo until the display starts)
+# As early as possible: no default dependencies (they would wait for basic.target) and no ordering after
+# local-fs.target. The script is on the root file system, which the initramfs mounted; its stored rows are on the
+# data partition, mounted a moment later.
+DefaultDependencies=no
+RequiresMountsFor=/var/lib/hosepipe-splash
+# Stopped at shutdown (normally by hosepipe-display.service, which stops it before it starts).
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+# A shell script and dd: Python needed ~13 s to start while the board booted (see boot_bar.sh).
+ExecStart=/bin/sh /opt/hosepipe/service/hosepipe/display/boot_bar.sh
+# Stopped by the display unit or at shutdown: exit at once, do not hold the boot.
+TimeoutStopSec=3
+# Ahead of the display application, which loads for ~16 s on the single core: the bar needs little time,
+# but at the right moments, or it stalls.
+Nice=-5
+# Root, without any capability: /dev/fb0 belongs to root until udev gives it to the video group several
+# seconds later, and an unprivileged user would have to wait for that. Owner access needs no capability.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Keeps the bar's rows and its last running time; systemd creates it even under ProtectSystem=strict and sets
+# STATE_DIRECTORY.
+StateDirectory=hosepipe-splash
+ProtectHome=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+RestrictAddressFamilies=AF_UNIX
+# Only the framebuffer; the usual pseudo devices (null, urandom) stay available under this policy.
+DevicePolicy=closed
+DeviceAllow=/dev/fb0 rw
+MemoryMax=32M
+
+[Install]
+# sysinit.target is the earliest target that works without default dependencies.
+WantedBy=sysinit.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Hosepipe update: someone asked to install the staged system
+
+[Path]
+# The display and the MQTT bridge (group hosepipe-update) create this file; `apply` removes it first thing.
+PathExists=/run/hosepipe-ota/request/apply
+Unit=hosepipe-ota-apply.service
+
+[Install]
+WantedBy=multi-user.target

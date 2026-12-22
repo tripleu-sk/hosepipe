@@ -1,0 +1,51 @@
+[Unit]
+Description=Hosepipe valve daemon
+# The old valve daemon drives the same outputs: starting this one must stop it, if a device still has it.
+Conflicts=rainmachined.service
+# Ordered after it, so its stop has finished (its outputs released) before this daemon initialises them.
+After=rainmachined.service
+# No network-online dependency: the valves must work without a network.
+After=local-fs.target
+# Never give up restarting: a daemon that stays down cannot close a valve at start.
+StartLimitIntervalSec=0
+
+[Service]
+# READY=1 is sent once the socket listens; the core must not start before it.
+Type=notify
+WorkingDirectory=/opt/hosepipe/service
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m hosepipe.valved
+# The loop pings every 0.25 s; a hung daemon is restarted, which closes the valves at start.
+WatchdogSec=10
+Restart=always
+RestartSec=2
+# The daemon runs as root (it drives the valve outputs) but with the hosepipe-valves group, so its
+# socket (mode 0660) belongs to root:hosepipe-valves. Only the irrigation daemon's user is in that group.
+Group=hosepipe-valves
+# Its own runtime directory: sharing one with the irrigation daemon let each daemon's restart remove
+# or re-own the other's socket.
+RuntimeDirectory=hosepipe-valves
+RuntimeDirectoryMode=0750
+# The daemon runs as root, so these limit what a bug in it could do. No privilege gain through setuid programs.
+NoNewPrivileges=yes
+# The whole file system read-only except its runtime directory above, which systemd keeps writable.
+ProtectSystem=strict
+# No user's home: nothing of the daemon lives there.
+ProtectHome=yes
+# Its own empty /tmp: no files of other services to read or plant.
+PrivateTmp=yes
+# No network at all: it talks only on its Unix socket (a socket file needs no network namespace).
+PrivateNetwork=yes
+# Only Unix sockets: its own and systemd's notify socket.
+RestrictAddressFamilies=AF_UNIX
+# Read-only /proc/sys and /sys: the GPIO character devices need no writable sysfs.
+ProtectKernelTunables=yes
+# The one sysfs file it writes: the watering-can key light. The leading "-" keeps the unit working where
+# the file does not exist (the simulator). The daemon is root, so no udev rule is needed.
+ReadWritePaths=-/sys/class/leds/water/brightness
+# Read-only cgroup tree: the daemon manages no processes.
+ProtectControlGroups=yes
+# Deliberately no PrivateDevices and no DevicePolicy: it must open /dev/gpiochip*. See NOTES.md.
+
+[Install]
+WantedBy=multi-user.target

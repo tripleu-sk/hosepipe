@@ -1,0 +1,54 @@
+[Unit]
+Description=Hosepipe irrigation daemon
+# The valve daemon must listen first, or the core's start-up recovery cannot close a valve left open.
+After=hosepipe-valved.service local-fs.target
+# Wants, not Requires: a stopped valve daemon is reported by the core as "valves unreachable", not by a dead core.
+Wants=hosepipe-valved.service
+# No network-online dependency: it must water without a network (weather is fetched when one appears).
+# Never give up restarting: a daemon that stays down waters nothing.
+StartLimitIntervalSec=0
+
+[Service]
+# READY=1 is sent once the API socket listens; clients of the API (MQTT bridge, later display and web page) may then connect.
+Type=notify
+WorkingDirectory=/opt/hosepipe/service
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m hosepipe.irrigationd
+# The loop pings every 0.5 s; a hung core is restarted and its start-up recovery closes any open valve.
+WatchdogSec=30
+Restart=always
+RestartSec=2
+# Unprivileged: the core needs no hardware, only the valve daemon's socket.
+# The user comes from /usr/lib/sysusers.d/hosepipe.conf and is the only member of hosepipe-valves,
+# the group of the valve daemon's socket (mode 0660).
+User=hosepipe
+Group=hosepipe
+SupplementaryGroups=hosepipe-valves
+# /run/hosepipe holds only this daemon's API socket; the valve daemon has its own directory.
+RuntimeDirectory=hosepipe
+# /var/lib/hosepipe holds the database (HOSEPIPE_DATABASE default), created and owned by the service user.
+StateDirectory=hosepipe
+# The database holds the programs and the history: private to this daemon's user. Members of the group hosepipe
+# (the MQTT bridge) must not read the database or lock its -shm file; the group only grants the API socket.
+StateDirectoryMode=0700
+# Files the daemon creates are private to its user and group (the API socket sets its own mode 0660).
+UMask=0027
+# No privilege gain through setuid programs.
+NoNewPrivileges=yes
+# The whole file system read-only except the state and runtime directories above, which systemd keeps writable.
+ProtectSystem=strict
+# No user's home: nothing of the daemon lives there.
+ProtectHome=yes
+# Its own empty /tmp: no files of other services to read or plant.
+PrivateTmp=yes
+# No device nodes: the core needs no hardware, only the valve daemon's socket.
+PrivateDevices=yes
+# Read-only /proc/sys and /sys: the daemon changes no kernel setting.
+ProtectKernelTunables=yes
+# Read-only cgroup tree: the daemon manages no processes.
+ProtectControlGroups=yes
+# Unix sockets for the API, the valve daemon and systemd's notify socket; IPv4 and IPv6 for the weather fetch.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
